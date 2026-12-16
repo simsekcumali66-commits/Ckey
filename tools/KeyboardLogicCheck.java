@@ -118,7 +118,7 @@ public final class KeyboardLogicCheck {
         check(!new String(serialized,java.nio.charset.StandardCharsets.ISO_8859_1).contains("mqtest"),"no raw correction pair serialized");
         LearningProfile restored=LearningProfile.decode(serialized);
         check(restored.weight("mqtest","test","TR")==-2&&restored.touch(false).samples()==touch.samples(),"learning roundtrip");
-        try(java.io.Reader model=new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(java.nio.file.Path.of("app/src/main/assets/context/tr.tsv.gz"))),java.nio.charset.StandardCharsets.UTF_8)){
+        try(java.io.Reader model=new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(java.nio.file.Path.of("app/src/main/assets/context/tr.model"))),java.nio.charset.StandardCharsets.UTF_8)){
             SentenceLanguageModel.install("TR",SentenceLanguageModel.read(model));
         }
         check(SentenceLanguageModel.get("TR").size()==23834,"public corpus sentence model loaded");

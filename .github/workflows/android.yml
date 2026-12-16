@@ -33,6 +33,12 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk
+          python3 - <<'PYVERIFY'
+          import pathlib, zipfile
+          with zipfile.ZipFile("app/build/outputs/apk/debug/app-debug.apk") as apk:
+              assert apk.read("assets/context/tr.model") == pathlib.Path("app/src/main/assets/context/tr.model").read_bytes(), "packaged language model differs"
+              assert any(b"SentenceLanguageModel" in apk.read(n) for n in apk.namelist() if n.startswith("classes") and n.endswith(".dex"))
+          PYVERIFY
           sha256sum app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:

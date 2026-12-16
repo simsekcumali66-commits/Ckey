@@ -112,7 +112,7 @@ public class LingoKeyboardService extends InputMethodService {
                     if(!readers.isEmpty())WordLexicon.install(lang,WordLexicon.readAll(readers));
                 }catch(java.io.IOException ignored){for(java.io.Reader reader:readers)try{reader.close();}catch(java.io.IOException e){}}
             }
-            try(java.io.Reader model=new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(getAssets().open("context/tr.tsv.gz")),java.nio.charset.StandardCharsets.UTF_8)){
+            try(java.io.Reader model=new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(getAssets().open("context/tr.model")),java.nio.charset.StandardCharsets.UTF_8)){
                 SentenceLanguageModel.install("TR",SentenceLanguageModel.read(model));
             }catch(java.io.IOException ignored){}
             handler.post(()->{if(shown){renderSuggestions();scheduleCorrection(false,false);}});
