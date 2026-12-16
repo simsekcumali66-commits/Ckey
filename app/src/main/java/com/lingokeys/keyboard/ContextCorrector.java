@@ -111,7 +111,7 @@ final class ContextCorrector {
         Token t=tokens.get(i);String current=t.text,original=prior.getOrDefault(t.start,current);
         WordLexicon lex=WordLexicon.get(lang);
         if(!eligible||lex==null||!safeToken(input,t)||blocked(original))return Collections.singletonList(new Option(current,0));
-        boolean known=lex.contains(original);int n=KeyboardLogic.fold(original).length();
+        boolean known=lex.contains(original)||("TR".equals(lang)&&lex.likelyTurkishInflection(original));int n=KeyboardLogic.fold(original).length();
         int cap=sensitivity==0?5:sensitivity==1?(n>=7?17:10):(n>=7?22:15);
         double limit=sensitivity==0?.78:sensitivity==1?(n>=7?1.75:1.25):(n>=7?2.15:1.60);
         Map<String,Option> all=new LinkedHashMap<>();add(all,original,known?0:limit+.24);
@@ -127,10 +127,10 @@ final class ContextCorrector {
             if(blocked(s.word))continue;
             int w=feedback.weight(original,s.word,lang);if(w<=-2)continue;
             double evidence=localEvidence(s.word,tokens,i,first,end,lang,model);
-            if(known&&(s.distance>6||evidence-base<1.15))continue;
+            if(known&&(s.distance>6||evidence-base<(sensitivity==2?1.80:2.60)))continue;
             if(s.distance>cap&&evidence<.6&&w<2)continue;
             if(s.distance>=10&&s.word.length()<4&&evidence==0&&w<2)continue;
-            double cost=s.distance/10.0+s.frequencyPenalty-.12*Math.max(0,w)+(known?1.20:0);
+            double cost=s.distance/10.0+s.frequencyPenalty-.12*Math.max(0,w)+(known?(sensitivity==2?1.75:2.25):0);
             if(!known&&cost>limit+.25&&evidence<.5)continue;
             add(all,s.word,cost);
         }
@@ -188,8 +188,8 @@ final class ContextCorrector {
                     if(!o.fold.equals(selected.fold)||o.word.equals(t.text))
                         alternative=Math.min(alternative,completeScore(other,lang,model,finish));
                 }
-                boolean known=WordLexicon.get(lang)!=null&&WordLexicon.get(lang).contains(original);
-                double margin=known?.50:sensitivity==0?.30:sensitivity==1?(original.length()>=7?.13:.17):.07;
+                boolean known=WordLexicon.get(lang)!=null&&(WordLexicon.get(lang).contains(original)||("TR".equals(lang)&&WordLexicon.get(lang).likelyTurkishInflection(original)));
+                double margin=known?(sensitivity==2?.65:.85):sensitivity==0?.30:sensitivity==1?(original.length()>=7?.13:.17):.07;
                 if(alternative-winner.cost<margin)replacement=t.text;
             }
             if(!replacement.equals(t.text))changes.add(new Change(t.start,t.end,original,t.text,replacement));

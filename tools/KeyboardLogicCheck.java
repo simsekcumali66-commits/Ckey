@@ -144,6 +144,12 @@ public final class KeyboardLogicCheck {
         check(garden.text.startsWith("gul ")&&garden.text.endsWith("bahce"), "distant unfinished word changes earlier candidate without rewriting current word");
         ContextCorrector.Result reselected=ContextCorrector.revise(dated.text.replace("takvim ","bahce "), "TEST",1,false,dated.originals,noFeedback);
         check(reselected.text.startsWith("gul "), "original typo retained for later re-selection");
+        check(ContextCorrector.revise("Bugün hava çok güzel olduğu için arkadaşımla beraber sahilde yürüyüşe çıktım ve eve döndüğümde yarın yapacağım önemli toplantı için notlarıma göz gezdirdim ", "TR",1,false,java.util.Map.of(),noFeedback).text.equals("Bugün hava çok güzel olduğu için arkadaşımla beraber sahilde yürüyüşe çıktım ve eve döndüğümde yarın yapacağım önemli toplantı için notlarıma göz gezdirdim "), "valid sentence is preserved in balanced mode");
+        SentenceLanguageModel.install("TEST",SentenceLanguageModel.read(new java.io.StringReader("C\tgun\ttakvim\t180\nC\tbahce\tgul\t250\nC\tgul\tsessiz\t20\n")));
+        ContextCorrector.Result earlier=ContextCorrector.revise(longPrefix+"takvim ", "TEST",1,false,java.util.Map.of(),noFeedback);
+        check(earlier.text.startsWith("gun "), "initial evidence makes a correction");
+        ContextCorrector.Result appended=ContextCorrector.revise(earlier.text+"bahce bahce ", "TEST",1,false,earlier.originals,noFeedback);
+        check(appended.text.startsWith("gul "), "newly appended context revisits already corrected distant word");
         check(ContextCorrector.revise("merhabs. Bir iki üç ", "TR",1,false,java.util.Map.of(),noFeedback).text.startsWith("merhabs."), "previous sentence left untouched");
         check(KeyboardLogic.suggestions("ya","TR").stream().noneMatch(ContextCorrector::blocked),"suggestions exclude blocked candidate words");
         check(KeyboardLogic.suggestions("ya","TR").equals(KeyboardLogic.suggestions("ya","TR")),"public suggestions independent of learning data");

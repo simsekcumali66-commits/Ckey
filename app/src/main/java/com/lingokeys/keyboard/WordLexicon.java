@@ -98,6 +98,16 @@ final class WordLexicon {
         ranked.merge(c,score+e.penalty,Math::min);
     }
     boolean contains(String typed){return exact.containsKey(typed.toLowerCase(Locale.ROOT));}
+    // Turkish is productive: a valid possessive or tense form can be absent from
+    // a frequency list. Treat clear stem + common suffix forms conservatively.
+    boolean likelyTurkishInflection(String typed){
+        String lower=typed.toLowerCase(Locale.ROOT);
+        for(String suffix:new String[]{"larım","lerim","larımın","lerimin","larıma","lerime","larımıza","lerimize","larımız","lerimiz","larımdan","lerimden","ımda","imde","umda","ümde","ımdan","imden","umdan","ümden","ıma","ime","uma","üme","ımın","imin","umun","ümün","dım","dim","dum","düm","tım","tim","tum","tüm","dık","dik","duk","dük","tık","tik","tuk","tük","mışım","mişim","muşum","müşüm","mışsın","mişsin","muşsun","müşsün","yorum","yorsun","yoruz","yorsunuz","acak","ecek","acağım","eceğim","larına","lerine","larında","lerinde","lardan","lerden","lar","ler","ma","me","mı","mi","mu","mü","na","ne","nda","nde","ndan","nden"}){
+            int stem=lower.length()-suffix.length();
+            if(stem>=4&&lower.endsWith(suffix)&&exact.containsKey(lower.substring(0,stem)))return true;
+        }
+        return false;
+    }
     static final class Spell {
         final String word;final int distance;final double frequencyPenalty;
         Spell(String word,int distance,double frequencyPenalty){this.word=word;this.distance=distance;this.frequencyPenalty=frequencyPenalty;}
