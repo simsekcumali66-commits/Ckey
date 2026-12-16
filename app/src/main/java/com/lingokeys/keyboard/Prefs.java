@@ -39,6 +39,9 @@ final class Prefs {
             .putBoolean("suggestions",suggestions).putBoolean("auto_caps",autoCaps).putBoolean("double_space",doubleSpace)
             .putBoolean("number_row",numberRow).putBoolean("dark_keyboard",dark).putBoolean("auto_correct",autoCorrect).putBoolean("glide_v3",glide).apply();
     }
+    int holdMs(){return Math.max(50,Math.min(500,prefs.getInt("hold_ms",100)));}
+    String prompt(){return prefs.getString("custom_prompt","");}
+    void savePrompt(String value,int holdMs){prefs.edit().putString("custom_prompt",value).putInt("hold_ms",holdMs).apply();}
     boolean instructions(){ return prefs.getBoolean("instructions",true); }
     void speaker(String value){ prefs.edit().putString("speaker",value).apply(); }
     void recipient(String value){ prefs.edit().putString("recipient",value).apply(); }

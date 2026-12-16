@@ -9,6 +9,7 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.SparseArray;
 import android.view.MotionEvent;
 import android.view.View;
@@ -25,7 +26,7 @@ import java.util.Locale;
  * No child buttons or PopupWindow are created during typing.
  */
 final class FastKeyboardView extends View {
-    static final long HOLD_MS=350;
+    static final long CONTROL_HOLD_MS=350;
     private static final long REPEAT_MS=55;
     static final String SHIFT="@shift", DELETE="@delete", SPACE="@space", ENTER="@enter", MODE="@mode";
     interface Listener {
@@ -40,9 +41,10 @@ final class FastKeyboardView extends View {
         Key(String id,float weight,boolean letter){this.id=id;this.weight=weight;this.letter=letter;}
     }
     private final class Press {
-        final int pointerId;final Key key;final float x,y;
+        final int pointerId;final Key key;final float x,y;final long startTime;
+        final int holdDelay;
         final StringBuilder path=new StringBuilder();
-        float lastX;boolean moved,dragging,disableGlide,resolved,cancelled,dispatched,hold,glideAction;
+        float lastX,lastY,dragX;boolean moved,dragging,disableGlide,resolved,cancelled,dispatched,hold,glideAction;
         String value;
         final Runnable timer=()->handleHold(this);
         final Runnable repeat=new Runnable(){
@@ -51,8 +53,9 @@ final class FastKeyboardView extends View {
                 if(dispatched)listener.key(DELETE);handler.postDelayed(this,REPEAT_MS);
             }
         };
-        Press(int pointerId,Key key,float x,float y){
-            this.pointerId=pointerId;this.key=key;this.x=x;this.y=y;this.lastX=x;
+        Press(int pointerId,Key key,float x,float y,long time){
+            this.pointerId=pointerId;this.key=key;this.x=x;this.y=y;this.lastX=x;this.lastY=y;this.dragX=x;this.startTime=time;
+            this.holdDelay=key.letter?KeyboardLogic.accentHoldMs(key.id,language,accentMs):(int)CONTROL_HOLD_MS;
             if(key.letter)path.append(key.id);
         }
     }
@@ -63,7 +66,7 @@ final class FastKeyboardView extends View {
     private final SparseArray<Press> active=new SparseArray<>();
     private final KeyboardLogic.TapOrder<Press> ordered=new KeyboardLogic.TapOrder<>();
     private Listener listener;
-    private int mode=0,rowDp=54;
+    private int mode=0,rowDp=54,accentMs=100;
     private boolean shifted,caps,numberRow,previews,glideEnabled,protectedMode,panel;
     private String language="TR";
     private int bg=0xFFE2EBE8,normal=0xFFF9FCFB,control=0xFFC6DBD5,ink=0xFF183633,muted=0xFF526B65,accent=0xFF226D5E,accentInk=0xFFFFFFFF;
@@ -73,10 +76,10 @@ final class FastKeyboardView extends View {
         paint.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));setLayerType(View.LAYER_TYPE_NONE,null);
     }
     void configure(int mode,boolean shifted,boolean caps,boolean numberRow,int rowDp,String language,
-            boolean previews,boolean glideEnabled,boolean protectedMode,boolean panel,int bg,int normal,int control,int ink,int muted,int accent,int accentInk){
+            boolean previews,boolean glideEnabled,boolean protectedMode,boolean panel,int accentMs,int bg,int normal,int control,int ink,int muted,int accent,int accentInk){
         boolean geometryChanged=rows.isEmpty()||this.mode!=mode||this.numberRow!=numberRow||this.rowDp!=rowDp;
         this.mode=mode;this.shifted=shifted;this.caps=caps;this.numberRow=numberRow;this.rowDp=rowDp;
-        this.language=language;this.previews=previews;this.glideEnabled=glideEnabled;this.protectedMode=protectedMode;this.panel=panel;
+        this.language=language;this.accentMs=accentMs;this.previews=previews;this.glideEnabled=glideEnabled;this.protectedMode=protectedMode;this.panel=panel;
         this.bg=bg;this.normal=normal;this.control=control;this.ink=ink;this.muted=muted;this.accent=accent;this.accentInk=accentInk;
         if(geometryChanged){
             cancelAllTouches();buildGeometry();requestLayout();if(getWidth()>0)positionRows(getWidth());sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
@@ -155,6 +158,10 @@ final class FastKeyboardView extends View {
             round(canvas,key.visual,9,fill);
             float size=SPACE.equals(key.id)?12.5f:MODE.equals(key.id)?14.5f:mode==3?22:23;
             text(canvas,label(key),key.visual.centerX(),key.visual.centerY(),size,fg);
+            if(key.letter&&mode==0&&"icsuog".contains(key.id)&&!"ES".equals(language)){
+                String alt=KeyboardLogic.holdOutput(key.id,language,shifted||caps);
+                text(canvas,alt,key.visual.right-dp(7),key.visual.top+dp(7),9,pressed?accentInk:muted);
+            }
         }
         // The preview is painted on this SAME canvas; it never opens or closes windows.
         if(previews&&!protectedMode&&mode==0){
@@ -175,56 +182,88 @@ final class FastKeyboardView extends View {
                 cancelAllTouches();down(event,index);return true;
             case MotionEvent.ACTION_POINTER_DOWN:
                 // Multi-thumb typing is never treated as a glide gesture.
-                for(int i=0;i<active.size();i++)active.valueAt(i).disableGlide=true;
+                finishEarlierTaps(event.getEventTime());
                 down(event,index);Press added=active.get(event.getPointerId(index));if(added!=null)added.disableGlide=true;return true;
             case MotionEvent.ACTION_MOVE:
                 for(int i=0;i<event.getPointerCount();i++)move(event.getPointerId(i),event.getX(i),event.getY(i));
                 return true;
             case MotionEvent.ACTION_POINTER_UP:
             case MotionEvent.ACTION_UP:
-                up(event.getPointerId(index),event.getX(index),event.getY(index));return true;
+                up(event.getPointerId(index),event.getX(index),event.getY(index),event.getEventTime());return true;
             case MotionEvent.ACTION_CANCEL:cancelAllTouches();return true;
             default:return true;
         }
     }
     private void down(MotionEvent event,int index){
         Key key=hit(event.getX(index),event.getY(index));if(key==null)return;
-        int id=event.getPointerId(index);Press p=new Press(id,key,event.getX(index),event.getY(index));
+        int id=event.getPointerId(index);Press p=new Press(id,key,event.getX(index),event.getY(index),event.getEventTime());
         active.put(id,p);ordered.add(p);listener.feedback();invalidate();
-        if(key.id.equals(DELETE)||key.id.equals(SHIFT)||(key.letter&&!KeyboardLogic.holdCharacter(key.id,language).isEmpty()))handler.postDelayed(p.timer,HOLD_MS);
+        if(key.id.equals(DELETE)||key.id.equals(SHIFT)||(key.letter&&!KeyboardLogic.holdCharacter(key.id,language).isEmpty()))handler.postAtTime(p.timer,Math.max(SystemClock.uptimeMillis(),p.startTime+p.holdDelay));
     }
     private void move(int id,float x,float y){
-        Press p=active.get(id);if(p==null||p.cancelled||p.hold)return;
+        Press p=active.get(id);if(p==null||p.cancelled||p.hold||p.resolved)return;
+        p.lastX=x;p.lastY=y;
         float dx=x-p.x,dy=y-p.y;
         if(Math.abs(dx)>dp(14)||Math.abs(dy)>dp(14)){
             p.moved=true;handler.removeCallbacks(p.timer);
         }
         if(p.key.id.equals(SPACE)&&Math.abs(dx)>dp(11)){
-            p.dragging=true;int steps=(int)((x-p.lastX)/dp(9));
-            if(steps!=0){listener.moveCursor(Math.max(-10,Math.min(10,steps)));p.lastX+=steps*dp(9);}
+            p.dragging=true;int steps=(int)((x-p.dragX)/dp(9));
+            if(steps!=0){listener.moveCursor(Math.max(-10,Math.min(10,steps)));p.dragX+=steps*dp(9);}
         }else if(p.key.letter&&glideEnabled&&!p.disableGlide&&p.moved&&p.path.length()<40){
             Key at=hit(x,y);if(at!=null&&at.letter&&p.path.charAt(p.path.length()-1)!=at.id.charAt(0))p.path.append(at.id);
         }
         invalidate();
     }
-    private void up(int id,float x,float y){
+    private float normalizedDistance(Key k,float x,float y){
+        return (float)Math.hypot((x-k.visual.centerX())/Math.max(1,k.cell.width()),(y-k.visual.centerY())/Math.max(1,k.cell.height()));
+    }
+    private String tapValue(Press p,float x,float y){
+        Key target=hit(x,y);
+        if(!p.key.letter||target==null||!target.letter||target==p.key)return p.key.id;
+        float travel=(float)Math.hypot((x-p.x)/Math.max(1,p.key.cell.width()),(y-p.y)/Math.max(1,p.key.cell.height()));
+        return KeyboardLogic.retarget(normalizedDistance(p.key,p.x,p.y),normalizedDistance(p.key,x,y),normalizedDistance(target,x,y),travel)?target.id:p.key.id;
+    }
+    private boolean accentEligible(Press p,long eventTime){
+        return p.key.letter&&KeyboardLogic.holdReached(p.startTime,eventTime,p.holdDelay,p.moved,p.disableGlide)
+            &&!KeyboardLogic.holdCharacter(p.key.id,language).isEmpty();
+    }
+    private void finishEarlierTaps(long eventTime){
+        // On a new thumb press, resolve already-down ordinary keys rather than blocking
+        // later taps until an earlier finger lifts. Long holds that reached their
+        // threshold keep their alternate; overlap before the threshold is a quick tap.
+        for(int i=0;i<active.size();i++){
+            Press p=active.valueAt(i);if(p.resolved)continue;
+            if(p.dragging){p.cancelled=true;p.resolved=true;continue;}
+            if(accentEligible(p,eventTime)){p.hold=true;p.value=KeyboardLogic.holdOutput(p.key.id,language,shifted||caps);}
+            else p.value=tapValue(p,p.lastX,p.lastY);
+            p.disableGlide=true;p.resolved=true;handler.removeCallbacks(p.timer);
+        }
+        flush();
+    }
+    private void up(int id,float x,float y,long eventTime){
         Press p=active.get(id);if(p==null)return;
         handler.removeCallbacks(p.timer);handler.removeCallbacks(p.repeat);active.remove(id);
         if(!p.resolved){
             if(p.dragging)p.cancelled=true;
             else if(p.key.letter&&glideEnabled&&!p.disableGlide&&p.path.length()>=3&&Math.hypot(x-p.x,y-p.y)>dp(35)){
-                Key at=hit(x,y);if(at!=null&&at.letter&&p.path.charAt(p.path.length()-1)!=at.id.charAt(0))p.path.append(at.id);p.glideAction=true;p.value=p.path.toString();
-            }else p.value=p.key.id;
+                Key at=hit(x,y);if(at!=null&&at.letter&&p.path.charAt(p.path.length()-1)!=at.id.charAt(0))p.path.append(at.id);
+                p.glideAction=true;p.value=p.path.toString();
+            }else if(accentEligible(p,eventTime)&&Math.hypot(x-p.x,y-p.y)<=dp(14)){
+                p.hold=true;p.value=KeyboardLogic.holdOutput(p.key.id,language,shifted||caps);
+            }else p.value=tapValue(p,x,y);
             p.resolved=true;
         }
         flush();invalidate();
     }
     private void handleHold(Press p){
         if(active.get(p.pointerId)!=p||p.moved||p.resolved)return;
+        // Do not accidentally convert rolling two-thumb taps into accents.
+        if(p.key.letter&&p.disableGlide)return;
         p.hold=true;p.resolved=true;
         if(p.key.id.equals(DELETE)){p.value=DELETE;flush();handler.postDelayed(p.repeat,REPEAT_MS);}
         else if(p.key.id.equals(SHIFT)){p.value=SHIFT;flush();}
-        else{p.value=KeyboardLogic.holdCharacter(p.key.id,language);if(p.value.isEmpty())p.value=p.key.id;flush();}
+        else{p.value=KeyboardLogic.holdOutput(p.key.id,language,shifted||caps);if(p.value.isEmpty())p.value=p.key.id;flush();}
         invalidate();
     }
     private void flush(){
@@ -257,7 +296,7 @@ final class FastKeyboardView extends View {
         @Override public boolean performAction(int virtualId,int action,Bundle args){
             if(virtualId<1||virtualId>keys.size())return false;Key k=keys.get(virtualId-1);
             if(action==AccessibilityNodeInfo.ACTION_CLICK){listener.feedback();listener.key(k.id);return true;}
-            if(action==AccessibilityNodeInfo.ACTION_LONG_CLICK){String alt=KeyboardLogic.holdCharacter(k.id,language);if(!alt.isEmpty()){listener.held(alt);return true;}}
+            if(action==AccessibilityNodeInfo.ACTION_LONG_CLICK){String alt=KeyboardLogic.holdOutput(k.id,language,shifted||caps);if(!alt.isEmpty()){listener.held(alt);return true;}}
             if(action==AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS||action==AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS){
                 accessibilityFocused=action==AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS?virtualId:-1;
                 AccessibilityEvent event=AccessibilityEvent.obtain(action==AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS?AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED:AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED);event.setSource(FastKeyboardView.this,virtualId);event.setPackageName(getContext().getPackageName());event.setClassName("android.widget.Button");if(getParent()!=null)getParent().requestSendAccessibilityEvent(FastKeyboardView.this,event);return true;

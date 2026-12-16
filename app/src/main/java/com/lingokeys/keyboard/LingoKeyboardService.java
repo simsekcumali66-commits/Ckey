@@ -40,6 +40,11 @@ public class LingoKeyboardService extends InputMethodService {
     private Prefs prefs;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService executor=Executors.newFixedThreadPool(2);
+    private final ExecutorService suggestionWorker=Executors.newSingleThreadExecutor();
+    private Future<?> suggestionFuture;
+    private long suggestionGeneration=0;
+    private String shownSuggestionWord="",shownSuggestionLang="",shownSuggestionBefore="";
+
     private Future<?> active;
     private long generation=0, pendingSince=0;
     private String requestText="";
@@ -70,12 +75,22 @@ public class LingoKeyboardService extends InputMethodService {
         muted=dark?0xFFAAC6C3:0xFF526B65;accent=dark?0xFF9DE5C4:0xFF226D5E;
         accentInk=dark?0xFF143A31:Color.WHITE;surface=dark?0xFF223639:0xFFF0F6F4;
     }
-    @Override public void onCreate(){super.onCreate();prefs=new Prefs(this);}
+    @Override public void onCreate(){
+        super.onCreate();prefs=new Prefs(this);
+        suggestionWorker.submit(()->{
+            for(String lang:new String[]{"TR","EN","ES"}){
+                try(java.io.InputStream in=getAssets().open("lexicon/"+lang.toLowerCase(Locale.ROOT)+".txt")){
+                    WordLexicon.install(lang,WordLexicon.read(new java.io.InputStreamReader(in,java.nio.charset.StandardCharsets.UTF_8)));
+                }catch(java.io.IOException ignored){}
+            }
+            handler.post(()->{if(shown)renderSuggestions();});
+        });
+    }
     @Override public boolean onEvaluateFullscreenMode(){return false;}
     @Override public View onCreateInputView(){
         cancelTouches();fastKeyboard=null;palette();
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(background);
-        root.setPadding(dp(3),dp(3),dp(3),dp(5));
+        root.setPadding(0,dp(3),0,dp(5));
         toolbar=new LinearLayout(this);toolbar.setOrientation(LinearLayout.HORIZONTAL);root.addView(toolbar);
         panelArea=new LinearLayout(this);panelArea.setOrientation(LinearLayout.VERTICAL);
         root.addView(panelArea,new LinearLayout.LayoutParams(-1,-2));
@@ -108,7 +123,7 @@ public class LingoKeyboardService extends InputMethodService {
         shown=false;cancelTouches();clearNormalContext();resetSession();super.onFinishInputView(finishing);
     }
     @Override public void onFinishInput(){shown=false;cancelTouches();clearNormalContext();resetSession();super.onFinishInput();}
-    @Override public void onDestroy(){shown=false;cancelTouches();clearNormalContext();resetSession();executor.shutdownNow();super.onDestroy();}
+    @Override public void onDestroy(){shown=false;cancelTouches();clearNormalContext();resetSession();executor.shutdownNow();suggestionWorker.shutdownNow();super.onDestroy();}
     @Override public void onUpdateSelection(int oldStart,int oldEnd,int newStart,int newEnd,int candidatesStart,int candidatesEnd){
         super.onUpdateSelection(oldStart,oldEnd,newStart,newEnd,candidatesStart,candidatesEnd);
         selectionStart=newStart;selectionEnd=newEnd;
@@ -219,24 +234,39 @@ public class LingoKeyboardService extends InputMethodService {
     private String typingLang(){return panel?(reverse?"ES":"TR"):prefs.typingLanguage();}
     private void renderSuggestions(){
         if(suggestionsArea==null)return;
-        handler.removeCallbacks(suggestionTask);
-        // Coalesce bursts of touch events. The three slots and their height never change.
-        handler.postDelayed(suggestionTask,65);
+        handler.removeCallbacks(suggestionTask);suggestionGeneration++;
+        if(suggestionFuture!=null)suggestionFuture.cancel(true);
+        // Short coalescing window, lookup is never on the touch/UI thread.
+        handler.postDelayed(suggestionTask,35);
+    }
+    private String previousWord(){
+        String before=panel?draft.substring(0,draftCursor):normalBefore.toString();
+        int end=before.length()-currentWord().length();
+        while(end>0&&Character.isWhitespace(before.charAt(end-1)))end--;
+        return KeyboardLogic.wordBefore(before,end);
     }
     private void updateSuggestions(){
         if(suggestionsArea==null)return;
         boolean visible=prefs.suggestions()&&!protectedField&&!emoji&&symbols==0;
         suggestionsArea.setVisibility(visible?View.VISIBLE:View.GONE);
-        if(!visible)return;
-        String word=currentWord();
-        List<String> items=KeyboardLogic.suggestions(word,typingLang());
-        for(int i=0;i<3;i++){
-            String value=i<items.size()?items.get(i):"";
-            suggestionValues[i]=value;String label=value;
-            if(items.isEmpty()&&i==1)label=panel?(reverse?"ES → TR":"TR → ES"):"QWERTY · "+typingLang();
-            TextView t=suggestionCells[i];
-            if(t!=null){if(!label.contentEquals(t.getText()))t.setText(label);t.setTextColor(value.isEmpty()?muted:ink);t.setEnabled(!value.isEmpty());}
-        }
+        if(!visible||!shown)return;
+        final String word=currentWord(),language=typingLang(),previous=previousWord();
+        final long ticket=suggestionGeneration;
+        suggestionFuture=suggestionWorker.submit(()->{
+            List<String> items=word.isEmpty()?KeyboardLogic.nextWords(previous,language):KeyboardLogic.suggestions(word,language);
+            if(Thread.currentThread().isInterrupted())return;
+            handler.post(()->{
+                if(!shown||protectedField||emoji||symbols!=0||ticket!=suggestionGeneration||!word.equals(currentWord())||!language.equals(typingLang()))return;
+                shownSuggestionWord=word;shownSuggestionLang=language;shownSuggestionBefore=previous;
+                for(int i=0;i<3;i++){
+                    String value=i<items.size()?items.get(i):"";
+                    suggestionValues[i]=value;String label=value;
+                    if(items.isEmpty()&&i==1)label=panel?(reverse?"ES → TR":"TR → ES"):"QWERTY · "+language;
+                    TextView t=suggestionCells[i];
+                    if(t!=null){if(!label.contentEquals(t.getText()))t.setText(label);t.setTextColor(value.isEmpty()?muted:ink);t.setEnabled(!value.isEmpty());}
+                }
+            });
+        });
     }
     private String currentWord(){
         if(protectedField)return "";
@@ -244,7 +274,9 @@ public class LingoKeyboardService extends InputMethodService {
         return KeyboardLogic.wordBefore(normalBefore.toString(),normalBefore.length());
     }
     private void chooseSuggestion(String suggestion){
-        String word=currentWord();if(word.isEmpty())return;
+        String word=currentWord();
+        if(!word.equals(shownSuggestionWord)||!typingLang().equals(shownSuggestionLang)||!previousWord().equals(shownSuggestionBefore))return;
+        if(word.isEmpty()){type(suggestion+" ");return;}
         if(panel){
             draft.replace(draftCursor-word.length(),draftCursor,suggestion+" ");draftCursor+=suggestion.length()+1-word.length();changed();
         }else{
@@ -274,7 +306,7 @@ public class LingoKeyboardService extends InputMethodService {
             keyArea.addView(fastKeyboard,new LinearLayout.LayoutParams(-1,-2));
         }
         fastKeyboard.configure(emoji?3:symbols,shift,caps,prefs.numberRow(),keyHeight()+4,typingLang(),
-            prefs.previews(),prefs.glide(),protectedField,panel,background,keyColor,controlColor,ink,muted,accent,accentInk);
+            prefs.previews(),prefs.glide(),protectedField,panel,prefs.holdMs(),background,keyColor,controlColor,ink,muted,accent,accentInk);
         // Suggestions remain a stable 36dp even when the word is empty.
         updateSuggestionsVisibility();
     }
@@ -294,7 +326,7 @@ public class LingoKeyboardService extends InputMethodService {
                 if(emoji||symbols>0){emoji=false;symbols=0;}else symbols=1;buildKeys();renderSuggestions();return;
             default:
                 String text=value;
-                if(!emoji&&symbols==0&&(shift||caps))text=value.toUpperCase(held&&"TR".equals(typingLang())?new Locale("tr","TR"):Locale.ENGLISH);
+                if(!held&&!emoji&&symbols==0&&(shift||caps))text=value.toUpperCase(Locale.ENGLISH);
                 type(text);
         }
     }
@@ -311,7 +343,8 @@ public class LingoKeyboardService extends InputMethodService {
     }
     private void cancelTouches(){if(fastKeyboard!=null)fastKeyboard.cancelAllTouches();}
     private void clearNormalContext(){
-        handler.removeCallbacks(contextTask);handler.removeCallbacks(suggestionTask);
+        handler.removeCallbacks(contextTask);handler.removeCallbacks(suggestionTask);suggestionGeneration++;if(suggestionFuture!=null)suggestionFuture.cancel(true);
+        shownSuggestionWord=shownSuggestionLang=shownSuggestionBefore="";for(int i=0;i<3;i++){suggestionValues[i]="";if(suggestionCells[i]!=null)suggestionCells[i].setText("");}
         normalBefore.setLength(0);normalOwnCursors.clear();normalCaret=-1;normalKnown=false;
     }
     private void resetNormalContext(EditorInfo info){
@@ -530,10 +563,10 @@ public class LingoKeyboardService extends InputMethodService {
         handler.removeCallbacks(autoTranslate);pendingSince=0;generation++;finishAfterResponse=finish;
         notice="DeepL çeviriyor…";renderPanel();
         final long ticket=generation;final String text=draft.toString();requestText=text;
-        final boolean direction=reverse;final String s=prefs.speaker(),r=prefs.recipient(),tone=prefs.tone();final boolean rules=prefs.instructions();
+        final boolean direction=reverse;final String s=prefs.speaker(),r=prefs.recipient(),tone=prefs.tone();final boolean rules=prefs.instructions();final String custom=prefs.prompt();
         active=executor.submit(()->{
             String output="",message="";
-            try{output=DeepLClient.translate(prefs.getKey(),text,direction,s,r,tone,rules);message="DeepL · hazır";}
+            try{output=DeepLClient.translate(prefs.getKey(),text,direction,s,r,tone,rules,custom);message="DeepL · hazır";}
             catch(DeepLClient.ApiException|IllegalArgumentException e){message=e.getMessage();}
             catch(Exception e){message="Bağlantı/API anahtarını kontrol et.";}
             final String translated=output,detail=message;

@@ -17,7 +17,8 @@ import java.util.concurrent.Executors;
 
 public class SettingsActivity extends Activity {
     private Prefs prefs;
-    private EditText key;
+    private EditText key,prompt;
+    private SeekBar holdDelay;
     private Spinner speaker,recipient,tone;
     private Switch live,instructions,vibration,sound,previews,suggestions,autoCaps,doubleSpace,numberRow,dark,autoCorrect,glide;
     private TextView status;
@@ -50,14 +51,27 @@ public class SettingsActivity extends Activity {
         tone=spinner(language,"Konuşma biçimi",new String[]{"Samimi (tú)","Nötr","Resmî (usted)"},index(TONE,prefs.tone()));
         instructions=new Switch(this);instructions.setText("DeepL özel talimatları");instructions.setChecked(prefs.instructions());language.addView(instructions);
         hint(language,"Cinsiyet bağlamı her zaman kullanılır. Bu ek seçenek destekleyen API planlarında doğrudan dilbilgisi talimatı gönderir; sonuç kesin değildir.");
+        hint(language,"Özel çeviri promptu · her satır ayrı talimat (en çok 7 satır, satır başına 300 karakter). Özel talimatlar açıkken canlı ve elle çeviride DeepL'e gönderilir.");
+        prompt=new EditText(this);prompt.setTextSize(15);prompt.setMinLines(3);prompt.setMaxLines(8);
+        prompt.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        prompt.setHint("Örn. Doğal ve samimi İspanyolca kullan. Mesajın anlamını değiştirme.");
+        prompt.setText(prefs.prompt());language.addView(prompt);
         live=new Switch(this);live.setText("Yazarken canlı çeviri");live.setChecked(prefs.live());language.addView(live);
         hint(language,"Yaklaşık 0,5 saniyelik duraklamada DeepL çevirisi mesaj alanını günceller. Her istek kotadan düşebilir. Kapalıyken elle Çevir / Ekle yapılır.");
         LinearLayout typing=section(root,"Yazma deneyimi");
         hint(typing,"English QWERTY · i/c/s/u/o/g tuşlarına uzun basınca Türkçe harf doğrudan yazılır. Boşluk tuşunda kaydırarak imleci taşı.");
+        TextView holdLabel=Ui.label(this,"Uzun basma: "+prefs.holdMs()+" ms",15,Ui.INK);typing.addView(holdLabel);
+        holdDelay=new SeekBar(this);holdDelay.setMax(450);holdDelay.setProgress(prefs.holdMs()-50);typing.addView(holdDelay);
+        holdDelay.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){holdLabel.setText("Uzun basma: "+(50+progress)+" ms");}
+            public void onStartTrackingTouch(SeekBar bar){}
+            public void onStopTrackingTouch(SeekBar bar){}
+        });
+        hint(typing,"Türkçe ve İspanyolca aksanlar için 50–500 ms. Yanlışlıkla aksan yazılırsa 150–200 ms deneyebilirsin.");
         vibration=toggle(typing,"Tuş titreşimi",prefs.vibration());
         sound=toggle(typing,"Tuş sesi",prefs.sound());
         previews=toggle(typing,"Hafif harf önizlemesi",prefs.previews());
-        suggestions=toggle(typing,"Yerel kelime önerileri",prefs.suggestions());
+        suggestions=toggle(typing,"Çevrimdışı kelime önerileri (kişisel öğrenme yok)",prefs.suggestions());
         autoCaps=toggle(typing,"Otomatik büyük harf",prefs.autoCaps());
         doubleSpace=toggle(typing,"Çift boşlukla nokta",prefs.doubleSpace());
         autoCorrect=toggle(typing,"Türkçe aksan ve yaygın yazım düzeltme",prefs.autoCorrect());
@@ -68,6 +82,7 @@ public class SettingsActivity extends Activity {
         addButton(root,"Ayarları kaydet",true,()->save());
         addButton(root,"Bağlantıyı test et",false,()->testConnection());
         root.addView(status);
+        hint(root,"Sözlük: Hermit Dave / FrequencyWords (OpenSubtitles 2018), CC BY-SA 4.0. Kaynak ve lisans bilgileri uygulama paketinde yer alır.");
         hint(root,"Gizlilik: Şifre alanlarında ve özel yazma modunda çeviri devre dışıdır. Mesaj arşivi tutulmaz.");
         setContentView(scroll);
     }
@@ -97,6 +112,8 @@ public class SettingsActivity extends Activity {
     }
     private boolean save(){
         try{
+            String instructionText=prompt.getText().toString().trim();
+            try{PromptRules.parse(instructionText);}catch(IllegalArgumentException e){status.setText(e.getMessage());return false;}
             String candidate=key.getText().toString().trim();
             if(!candidate.isEmpty()) {
                 if(candidate.matches(".*\\s+.*")){status.setText("API anahtarı boşluk içermemeli.");return false;}
@@ -106,6 +123,7 @@ public class SettingsActivity extends Activity {
                 TONE[tone.getSelectedItemPosition()],live.isChecked(),instructions.isChecked());
             prefs.saveTyping(vibration.isChecked(),sound.isChecked(),previews.isChecked(),suggestions.isChecked(),
                 autoCaps.isChecked(),doubleSpace.isChecked(),numberRow.isChecked(),dark.isChecked(),autoCorrect.isChecked(),glide.isChecked());
+            prefs.savePrompt(instructionText,50+holdDelay.getProgress());
             status.setText("Ayarlar kaydedildi.");return true;
         }catch(Exception e){status.setText("Anahtar güvenli biçimde kaydedilemedi.");return false;}
     }
@@ -113,10 +131,10 @@ public class SettingsActivity extends Activity {
         if(!save())return;
         if(!prefs.hasKey()){status.setText("Önce DeepL API anahtarını gir.");return;}
         status.setText("DeepL'e örnek «Merhaba» gönderiliyor…");
-        final String s=prefs.speaker(),r=prefs.recipient(),t=prefs.tone();final boolean rules=prefs.instructions();
+        final String s=prefs.speaker(),r=prefs.recipient(),t=prefs.tone();final boolean rules=prefs.instructions();final String custom=prefs.prompt();
         worker.submit(()->{
             String result;
-            try{result="Bağlantı başarılı: "+DeepLClient.translate(prefs.getKey(),"Merhaba",false,s,r,t,rules);}
+            try{result="Bağlantı başarılı: "+DeepLClient.translate(prefs.getKey(),"Merhaba",false,s,r,t,rules,custom);}
             catch(DeepLClient.ApiException|IllegalArgumentException e){result=e.getMessage();}
             catch(Exception e){result="Bağlantı kurulamadı. İnternetini ve API anahtarını kontrol et.";}
             final String display=result;runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())status.setText(display);});

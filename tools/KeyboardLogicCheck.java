@@ -6,7 +6,7 @@ import java.util.Arrays;
 public final class KeyboardLogicCheck {
     private static int checks=0;
     private static void check(boolean pass,String message){if(!pass)throw new AssertionError(message);checks++;}
-    public static void main(String[] args){
+    public static void main(String[] args)throws Exception{
         check(KeyboardLogic.QWERTY.length==3,"three letter rows");
         check(KeyboardLogic.QWERTY[0].length==10&&KeyboardLogic.QWERTY[1].length==9&&KeyboardLogic.QWERTY[2].length==7,"English QWERTY 10/9/7");
         check(String.join("",KeyboardLogic.QWERTY[0]).equals("qwertyuiop"),"standard first row");
@@ -48,6 +48,43 @@ public final class KeyboardLogicCheck {
         emitted.setLength(0);
         for(int i=0;i<100;i++){queue.add(7);queue.drain(n->true,emitted::append);}
         check(emitted.length()==100&&emitted.toString().chars().allMatch(c->c=='7'),"100 consecutive same-key taps not deduplicated");
+        check(!KeyboardLogic.holdReached(0,99,100,false,false),"99ms remains normal tap");
+        check(KeyboardLogic.holdReached(0,100,100,false,false),"100ms triggers hold");
+        check(!KeyboardLogic.holdReached(0,120,100,false,true),"overlap prevents false hold");
+        check(!KeyboardLogic.holdReached(0,120,100,true,false),"movement prevents false hold");
+        check(KeyboardLogic.accentHoldMs("s","TR",100)==100,"100ms Turkish hold");
+        check(KeyboardLogic.accentHoldMs("s","TR",10)==50,"minimum hold");
+        check(KeyboardLogic.accentHoldMs("s","TR",999)==500,"maximum hold");
+        check(KeyboardLogic.accentHoldMs("q","TR",100)==350,"number alternate has slower hold");
+        check(KeyboardLogic.holdOutput("i","TR",true).equals("i"),"uppercase I held writes lowercase i");
+        check(KeyboardLogic.holdOutput("i","TR",false).equals("ı"),"lowercase i held writes dotless i");
+        check(KeyboardLogic.holdOutput("s","TR",true).equals("Ş"),"shifted Turkish accent");
+        check(KeyboardLogic.retarget(.48f,.70f,.20f,.44f),"near-border release retargets");
+        check(!KeyboardLogic.retarget(.05f,.8f,.1f,.8f),"center tap is not stolen");
+        check(!KeyboardLogic.retarget(.46f,.49f,.40f,.25f),"ambiguous release stays on original key");
+        check(!KeyboardLogic.retarget(.50f,1.9f,.1f,1.4f),"long swipe is not a tap correction");
+        check(WordLexicon.neighbor('a','s'),"adjacent key recognition");
+        check(WordLexicon.neighbor('u','j'),"staggered row recognition");
+        check(WordLexicon.distance("merhabs","merhaba")==5,"one neighbor typo");
+        check(WordLexicon.distance("promt","prompt")==10,"missing letter");
+        check(WordLexicon.distance("por","pro")==6,"transposition");
+        for(String lang:new String[]{"TR","EN","ES"}){
+            java.nio.file.Path path=java.nio.file.Path.of("app/src/main/assets/lexicon/"+lang.toLowerCase(java.util.Locale.ROOT)+".txt");
+            WordLexicon lexicon=WordLexicon.read(java.nio.file.Files.newBufferedReader(path));
+            check(lexicon.size()>3000,"loaded "+lang+" dictionary");
+            WordLexicon.install(lang,lexicon);
+        }
+        System.out.println("TR near miss: "+KeyboardLogic.suggestions("merhabs","TR"));
+        System.out.println("TR missing: "+KeyboardLogic.suggestions("yaliyorjm","TR"));
+        check(KeyboardLogic.suggestions("merhabs","TR").contains("merhaba"),"neighbor-key correction suggested");
+        check(KeyboardLogic.suggestions("hatala","TR").size()>1,"long prefix suggestions");
+        check(KeyboardLogic.nextWords("çok","TR").contains("güzel"),"stateless next-word prediction");
+        check(PromptRules.combine(false,"male","female",true,"Use natural language.\nUse tú.").size()==5,"gender plus custom instructions");
+        check(PromptRules.combine(true,"male","female",true,"Use natural language.").size()==2,"reverse translation prompt");
+        check(PromptRules.combine(false,"male","female",false,"Keep a casual tone.").isEmpty(),"disabled prompt not sent");
+        check(PromptRules.parse("  a  \n\n b ").equals(Arrays.asList("a","b")),"trim blank prompt lines");
+        try{PromptRules.parse("x".repeat(301));throw new AssertionError("long prompt accepted");}catch(IllegalArgumentException expected){checks++;}
+        try{PromptRules.parse("x\n".repeat(8));throw new AssertionError("too many prompt lines accepted");}catch(IllegalArgumentException expected){checks++;}
         System.out.println("PASS: "+checks+" keyboard logic checks");
     }
 }

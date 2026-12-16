@@ -110,6 +110,24 @@ final class KeyboardLogic {
             default:return "";
         }
     }
+    static int accentHoldMs(String key,String lang,int preferred){
+        if("TR".equals(lang)||"EN".equals(lang)){
+            if("icsuog".contains(key)&&key.length()==1)return Math.max(50,Math.min(500,preferred));
+        }else if("aeioun".contains(key)&&key.length()==1)return Math.max(50,Math.min(500,preferred));
+        return 350;
+    }
+    static String holdOutput(String key,String lang,boolean uppercase){
+        if(uppercase&&"i".equals(key)&&!"ES".equals(lang))return "i";
+        String alt=holdCharacter(key,lang);
+        return uppercase?alt.toUpperCase("TR".equals(lang)?new Locale("tr","TR"):Locale.ENGLISH):alt;
+    }
+    static boolean holdReached(long down,long now,int threshold,boolean moved,boolean overlap){
+        return !moved&&!overlap&&now-down>=threshold;
+    }
+    /** Only retarget a tap that began near a border and ended clearly inside a neighboring key. */
+    static boolean retarget(float downDistance,float releaseOldDistance,float releaseNewDistance,float travel){
+        return downDistance>=.32f&&releaseNewDistance+.23f<releaseOldDistance&&releaseNewDistance<=.45f&&travel<=.85f;
+    }
     static String[] alternatives(String lower){String x=ALTS.get(lower);return x==null?new String[0]:x.split(" ");}
     static String fold(String text){
         return Normalizer.normalize(text.toLowerCase(Locale.ROOT).replace('ı','i'),Normalizer.Form.NFD)
@@ -139,6 +157,10 @@ final class KeyboardLogic {
         String query=fold(typed);
         LinkedHashSet<String> suggestions=new LinkedHashSet<>();suggestions.add(typed);
         String fix=correction(typed,lang);if(!fix.equals(typed))suggestions.add(fix);
+        WordLexicon lexicon=WordLexicon.get(lang);
+        if(lexicon!=null){
+            for(String entry:lexicon.candidates(typed)){suggestions.add(entry);if(suggestions.size()==3)break;}
+        }
         String[] candidates="TR".equals(lang)?TR:"ES".equals(lang)?ES:EN;
         for(int pass=0;pass<2&&suggestions.size()<3;pass++){
             for(String item:candidates){
@@ -149,6 +171,18 @@ final class KeyboardLogic {
             }
         }
         return new ArrayList<>(suggestions);
+    }
+    static List<String> nextWords(String previous,String lang){
+        String p=fold(previous);
+        String choices="";
+        if("TR".equals(lang)){
+            switch(p){case "cok":choices="güzel iyi teşekkür";break;case "iyi":choices="geceler günler misin";break;case "seni":choices="seviyorum özledim görmek";break;case "ne":choices="yapıyorsun zaman kadar";break;case "ben":choices="de iyiyim sana";break;case "tesekkur":choices="ederim ederiz ettim";break;case "nasil":choices="gidiyor oldu yani";break;case "bir":choices="şey gün daha";break;case "her":choices="şey zaman gün";break;case "daha":choices="sonra önce iyi";break;case "kusura":choices="bakma bakmayın bakmasın";break;}
+        }else if("ES".equals(lang)){
+            switch(p){case "buenos":choices="días amigos";break;case "buenas":choices="noches tardes";break;case "te":choices="quiero amo extraño";break;case "muchas":choices="gracias cosas";break;case "como":choices="estás te va";break;}
+        }else{
+            switch(p){case "good":choices="morning night luck";break;case "thank":choices="you him her";break;case "i":choices="am love think";break;case "how":choices="are is about";break;}
+        }
+        return choices.isEmpty()?Collections.emptyList():java.util.Arrays.asList(choices.split(" "));
     }
     static String swipeCandidate(String trace,String lang){
         String path=fold(trace);if(path.length()<3)return "";

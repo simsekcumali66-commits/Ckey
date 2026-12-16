@@ -16,7 +16,7 @@ final class DeepLClient {
         final int status;
         ApiException(int status,String message){super(message);this.status=status;}
     }
-    static JSONObject body(String text,boolean reverse,String speaker,String recipient,String tone,boolean instructions) throws Exception {
+    static JSONObject body(String text,boolean reverse,String speaker,String recipient,String tone,boolean instructions,String prompt) throws Exception {
         JSONObject j=new JSONObject();
         j.put("text",new JSONArray().put(text));
         j.put("source_lang",reverse?"ES":"TR"); j.put("target_lang",reverse?"TR":"ES");
@@ -30,17 +30,12 @@ final class DeepLClient {
             else if(!recipient.equals("unspecified")) j.put("context","Bu mesajın hitap ettiği kişi bir "+other+".");
             if(tone.equals("casual")) j.put("formality","prefer_less");
             else if(tone.equals("formal")) j.put("formality","prefer_more");
-            if(instructions){
-                JSONArray rules=new JSONArray();
-                if(!speaker.equals("unspecified")) rules.put("Use "+(speaker.equals("male")?"masculine":"feminine")+" grammatical forms when the speaker refers to themself.");
-                if(!recipient.equals("unspecified")) rules.put("Use "+(recipient.equals("male")?"masculine":"feminine")+" grammatical forms when addressing or referring to the recipient.");
-                rules.put("Preserve the original meaning. Do not add commentary or information.");
-                j.put("custom_instructions",rules);
-            }
         }
+        java.util.List<String> rules=PromptRules.combine(reverse,speaker,recipient,instructions,prompt);
+        if(!rules.isEmpty())j.put("custom_instructions",new JSONArray(rules));
         return j;
     }
-    static String translate(String apiKey,String text,boolean reverse,String speaker,String recipient,String tone,boolean instructions) throws Exception {
+    static String translate(String apiKey,String text,boolean reverse,String speaker,String recipient,String tone,boolean instructions,String prompt) throws Exception {
         if(apiKey.isEmpty()) throw new IllegalArgumentException("Önce ayarlardan DeepL API anahtarını gir.");
         if(text.trim().isEmpty()) throw new IllegalArgumentException("Çevrilecek metni yaz.");
         if(text.length()>4000) throw new IllegalArgumentException("Metin 4.000 karakteri aşamaz.");
@@ -52,7 +47,7 @@ final class DeepLClient {
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setRequestProperty("Authorization","DeepL-Auth-Key "+apiKey);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
-            byte[] data=body(text,reverse,speaker,recipient,tone,instructions).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] data=body(text,reverse,speaker,recipient,tone,instructions,prompt).toString().getBytes(StandardCharsets.UTF_8);
             c.setFixedLengthStreamingMode(data.length);
             try(OutputStream out=c.getOutputStream()){out.write(data);}
             int status=c.getResponseCode();

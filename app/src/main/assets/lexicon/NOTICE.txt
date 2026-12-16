@@ -1,0 +1,6 @@
+Frequency dictionary data: Hermit Dave / FrequencyWords, derived from OpenSubtitles 2018.
+Source: https://github.com/hermitdave/FrequencyWords/tree/master/content/2018
+Data license: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0/
+Modified: selected the first 6,000 Turkish and 3,500 English/Spanish rows; filtered non-lowercase/non-letter entries and duplicates. Retained original frequencies.
+The three word-list files are distributed under CC BY-SA 4.0. They contain no user-typed data.
