@@ -1,0 +1,38 @@
+name: Android local toolchain
+on:
+  push:
+    branches: [android-toolchain-dec16]
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Collect standard Android packaging utilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          mkdir -p toolchain
+          cp "$ANDROID_HOME/platforms/android-35/android.jar" toolchain/
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/d8.jar" toolchain/
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" toolchain/
+          cp "$ANDROID_HOME/build-tools/35.0.0/zipalign" "$ANDROID_HOME/build-tools/35.0.0/aapt" toolchain/
+          if [ -d "$ANDROID_HOME/build-tools/35.0.0/lib64" ]; then cp -a "$ANDROID_HOME/build-tools/35.0.0/lib64" toolchain/; fi
+          curl --fail --location --retry 2 -o toolchain/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+          curl --fail --location --retry 2 -o toolchain/ecj.jar https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar
+          java -jar toolchain/apktool.jar --version
+          java -jar toolchain/apksigner.jar version
+          java -cp toolchain/d8.jar com.android.tools.r8.D8 --version
+          (cd toolchain && sha256sum *.jar > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-local-toolchain
+          path: toolchain/
+          retention-days: 1
+          if-no-files-found: error
