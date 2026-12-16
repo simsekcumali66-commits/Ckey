@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   tools:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/setup-java@v4
@@ -17,7 +17,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -f "$ANDROID_HOME/build-tools/35.0.0/lib/d8.jar" ]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"; fi
           mkdir -p toolchain
           cp "$ANDROID_HOME/platforms/android-35/android.jar" toolchain/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/d8.jar" toolchain/
