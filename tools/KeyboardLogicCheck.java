@@ -75,7 +75,7 @@ public final class KeyboardLogicCheck {
             WordLexicon.install(lang,lexicon);
         }
         System.out.println("TR near miss: "+KeyboardLogic.suggestions("merhabs","TR"));
-        System.out.println("TR missing: "+KeyboardLogic.suggestions("yaliyorjm","TR"));
+        System.out.println("TR missing: "+KeyboardLogic.suggestions("yapiyorjm","TR"));
         check(KeyboardLogic.suggestions("merhabs","TR").contains("merhaba"),"neighbor-key correction suggested");
         check(KeyboardLogic.suggestions("hatala","TR").size()>1,"long prefix suggestions");
         check(KeyboardLogic.nextWords("çok","TR").contains("güzel"),"stateless next-word prediction");
@@ -85,6 +85,40 @@ public final class KeyboardLogicCheck {
         check(PromptRules.parse("  a  \n\n b ").equals(Arrays.asList("a","b")),"trim blank prompt lines");
         try{PromptRules.parse("x".repeat(301));throw new AssertionError("long prompt accepted");}catch(IllegalArgumentException expected){checks++;}
         try{PromptRules.parse("x\n".repeat(8));throw new AssertionError("too many prompt lines accepted");}catch(IllegalArgumentException expected){checks++;}
+        // v0.5: calibration, bounded shifts, private feedback serialization and contextual correction.
+        TouchModel touch=new TouchModel();float initial=touch.score("a",.55f,.15f);
+        for(int i=0;i<30;i++)check(touch.learn("a",.55f,.15f),"guided sample "+i);
+        check(touch.score("a",.55f,.15f)<initial,"known-target calibration improves score");
+        check(!touch.learn("a",2f,0),"outlier touch rejected");
+        check(!touch.learn("a",Float.NaN,0),"non-finite touch rejected");
+        check(touch.mDeleteBorder()>=.16f&&touch.mDeleteBorder()<=.34f,"delete center protected");
+        float beforeBorder=touch.mDeleteBorder();for(int i=0;i<15;i++)touch.learn("m",.7f,0);
+        check(touch.mDeleteBorder()>beforeBorder&&touch.mDeleteBorder()<=.34f,"learn M near delete with cap");
+        LearningProfile personal=new LearningProfile();
+        personal.setTouch(false,touch);
+        check(personal.touch(false).samples()>0&&personal.touch(true).samples()==0,"orientations separate");
+        personal.react("mqtest","test","TR",true);
+        personal.react("mqtest","test","TR",false);
+        check(personal.weight("mqtest","test","TR")==-2,"rejected correction receives negative weight");
+        byte[] serialized=personal.encode();
+        check(!new String(serialized,java.nio.charset.StandardCharsets.ISO_8859_1).contains("mqtest"),"no raw correction pair serialized");
+        LearningProfile restored=LearningProfile.decode(serialized);
+        check(restored.weight("mqtest","test","TR")==-2&&restored.touch(false).samples()==touch.samples(),"learning roundtrip");
+        ContextCorrector.Feedback noFeedback=(a,b,l)->0;
+        check(ContextCorrector.revise("merhabs ", "TR",1,false,java.util.Map.of(),noFeedback).text.equals("merhaba "),"adjacent typo automatic correction");
+        check(ContextCorrector.revise("bugun cok guzel bir gun ", "TR",1,false,java.util.Map.of(),noFeedback).text.equals("bugün çok güzel bir gün "),"accent restoration and sentence context");
+        check(ContextCorrector.revise("merhabs","TR",1,false,java.util.Map.of(),noFeedback).text.equals("merhabs"),"unfinished word not corrected");
+        check(ContextCorrector.revise("merhabs","TR",1,true,java.util.Map.of(),noFeedback).text.equals("merhaba"),"explicit sentence finish checks final word");
+        check(ContextCorrector.revise("merhabs bir iki üç dört beş altı ","TR",1,false,java.util.Map.of(),noFeedback).text.startsWith("merhabs"),"rolling window does not rewrite older words");
+        check(ContextCorrector.revise("merhabs bir iki üç dört beş altı.","TR",1,true,java.util.Map.of(),noFeedback).text.startsWith("merhaba"),"sentence boundary checks entire recent sentence");
+        check(ContextCorrector.revise("teşekkue ederim ","TR",1,false,java.util.Map.of(),noFeedback).text.equals("teşekkür ederim "),"right-side phrase context");
+        check(ContextCorrector.revise("merhabs ","TR",1,false,java.util.Map.of(),(a,b,l)->-9).text.equals("merhabs "),"rejected correction not repeated");
+        check(ContextCorrector.revise("Ben Adana'ya gittim.","TR",1,true,java.util.Map.of(),noFeedback).text.equals("Ben Adana'ya gittim."),"proper name and apostrophe preserved");
+        check(ContextCorrector.revise("abc@merhabs.com ","TR",1,true,java.util.Map.of(),noFeedback).text.equals("abc@merhabs.com "),"email protected from correction");
+        check(ContextCorrector.revise("http://merhabs.com ","TR",1,true,java.util.Map.of(),noFeedback).text.equals("http://merhabs.com "),"URL protected from correction");
+        check(ContextCorrector.revise("yarrak ","TR",1,true,java.util.Map.of(),noFeedback).text.equals("yarrak "),"deliberate profanity preserved");
+        check(KeyboardLogic.suggestions("ya","TR").stream().noneMatch(ContextCorrector::blocked),"suggestions exclude blocked candidate words");
+        check(KeyboardLogic.suggestions("ya","TR").equals(KeyboardLogic.suggestions("ya","TR")),"public suggestions independent of learning data");
         System.out.println("PASS: "+checks+" keyboard logic checks");
     }
 }

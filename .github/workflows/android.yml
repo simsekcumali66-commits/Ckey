@@ -26,7 +26,7 @@ jobs:
       - name: Check keyboard logic
         run: |
           mkdir -p /tmp/lingokeys-check
-          javac -d /tmp/lingokeys-check app/src/main/java/com/lingokeys/keyboard/{KeyboardLogic,WordLexicon,PromptRules}.java tools/KeyboardLogicCheck.java
+          javac -d /tmp/lingokeys-check app/src/main/java/com/lingokeys/keyboard/{KeyboardLogic,WordLexicon,PromptRules,TouchModel,LearningProfile,ContextCorrector}.java tools/KeyboardLogicCheck.java
           java -cp /tmp/lingokeys-check com.lingokeys.keyboard.KeyboardLogicCheck
       - run: gradle --no-daemon :app:assembleDebug
       - name: Validate signed APK
@@ -37,6 +37,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           if-no-files-found: error
-          name: LingoKeys-v0.4.0
+          name: LingoKeys-v0.5.0
           path: app/build/outputs/apk/debug/app-debug.apk
 

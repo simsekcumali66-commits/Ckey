@@ -35,6 +35,13 @@ final class FastKeyboardView extends View {
         void held(String value);
         void glide(String path, String fallback);
         void moveCursor(int steps);
+        default void sample(TouchSample sample){}
+    }
+    static final class TouchSample {
+        final float x,y;final int geometry;final String raw,assigned;final boolean hold;
+        TouchSample(float x,float y,int geometry,String raw,String assigned,boolean hold){
+            this.x=x;this.y=y;this.geometry=geometry;this.raw=raw;this.assigned=assigned;this.hold=hold;
+        }
     }
     static final class Key {
         final String id;final float weight;final boolean letter;final RectF cell=new RectF(),visual=new RectF();
@@ -55,7 +62,7 @@ final class FastKeyboardView extends View {
         };
         Press(int pointerId,Key key,float x,float y,long time){
             this.pointerId=pointerId;this.key=key;this.x=x;this.y=y;this.lastX=x;this.lastY=y;this.dragX=x;this.startTime=time;
-            this.holdDelay=key.letter?KeyboardLogic.accentHoldMs(key.id,language,accentMs):(int)CONTROL_HOLD_MS;
+            this.holdDelay=key.letter?KeyboardLogic.accentHoldMs(key.id,language,holdFor(key.id)):(int)CONTROL_HOLD_MS;
             if(key.letter)path.append(key.id);
         }
     }
@@ -66,7 +73,17 @@ final class FastKeyboardView extends View {
     private final SparseArray<Press> active=new SparseArray<>();
     private final KeyboardLogic.TapOrder<Press> ordered=new KeyboardLogic.TapOrder<>();
     private Listener listener;
-    private int mode=0,rowDp=54,accentMs=100;
+    private int mode=0,rowDp=54,accentMs=100,geometryEpoch;
+    private TouchModel touchModel;
+    private boolean adaptive,calibration;
+    private int[] keyHold;
+    void setAdaptive(TouchModel model,boolean enabled,int[] holds,boolean calibrating){
+        touchModel=model;adaptive=enabled;keyHold=holds;calibration=calibrating;
+    }
+    private int holdFor(String key){
+        int i="icsuog".indexOf(key);
+        return keyHold!=null&&i>=0&&key.length()==1?keyHold[i]:accentMs;
+    }
     private boolean shifted,caps,numberRow,previews,glideEnabled,protectedMode,panel;
     private String language="TR";
     private int bg=0xFFE2EBE8,normal=0xFFF9FCFB,control=0xFFC6DBD5,ink=0xFF183633,muted=0xFF526B65,accent=0xFF226D5E,accentInk=0xFFFFFFFF;
@@ -109,7 +126,7 @@ final class FastKeyboardView extends View {
     @Override protected void onMeasure(int widthSpec,int heightSpec){setMeasuredDimension(MeasureSpec.getSize(widthSpec),keyboardHeight());}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);positionRows(w);}
     private void positionRows(float width){
-        float top=0;
+        geometryEpoch++;float top=0;
         for(int r=0;r<rows.size();r++){
             Key[] row=rows.get(r);float h=rowHeight(r),total=0;
             float[] weights=new float[row.length];for(int i=0;i<row.length;i++){weights[i]=row[i].weight;total+=weights[i];}
@@ -126,10 +143,46 @@ final class FastKeyboardView extends View {
             top+=h;
         }
     }
-    private Key hit(float x,float y){
+    private Key rawHit(float x,float y){
         if(keys.isEmpty()||x<0||y<0||x>getWidth()||y>getHeight())return null;
         for(Key key:keys)if(key.cell.contains(Math.min(x,getWidth()-.01f),Math.min(y,getHeight()-.01f)))return key;
         return null;
+    }
+    private Key hit(float x,float y){return select(x,y,adaptive&&!protectedMode?touchModel:null);}
+    private Key select(float x,float y,TouchModel model){
+        Key raw=rawHit(x,y);if(raw==null||model==null||mode!=0)return raw;
+        float unit=Math.max(1,getWidth()/10f),height=Math.max(1,dp(rowDp));
+        // Only a narrow strip at the M/delete border is eligible; center presses
+        // on delete and all other function keys are never stolen.
+        if(DELETE.equals(raw.id)){
+            if(x-raw.cell.left<unit*model.mDeleteBorder()){
+                for(Key k:keys)if(k.id.equals("m")&&y>=k.cell.top&&y<k.cell.bottom)return k;
+            }
+            return raw;
+        }
+        if(!raw.letter)return raw;
+        float rawDX=(x-raw.visual.centerX())/unit,rawDY=(y-raw.visual.centerY())/height;
+        if(Math.abs(rawDX)<.19f&&Math.abs(rawDY)<.19f)return raw;
+        Key best=raw;float bestScore=model.score(raw.id,rawDX,rawDY)-.025f;
+        for(Key k:keys){if(k==raw||!k.letter)continue;
+            float dx=(x-k.visual.centerX())/unit,dy=(y-k.visual.centerY())/height;
+            if(Math.abs(dx)>1.12f||Math.abs(dy)>1.12f)continue;
+            float score=model.score(k.id,dx,dy);
+            if(score<bestScore){best=k;bestScore=score;}
+        }
+        return best;
+    }
+    String predict(TouchSample sample,TouchModel model){
+        if(sample==null||sample.geometry!=geometryEpoch)return "";
+        Key k=select(sample.x,sample.y,model);return k==null?"":k.id;
+    }
+    boolean learn(TouchSample sample,String expected,TouchModel model){return learn(sample,expected,model,true);}
+    boolean learn(TouchSample sample,String expected,TouchModel model,boolean explicit){
+        if(sample==null||sample.geometry!=geometryEpoch||model==null||sample.hold)return false;
+        float unit=Math.max(1,getWidth()/10f),height=Math.max(1,dp(rowDp));
+        for(Key k:keys)if(k.letter&&k.id.equals(expected)){
+            return model.learn(expected,(sample.x-k.visual.centerX())/unit,(sample.y-k.visual.centerY())/height,explicit);
+        }return false;
     }
     private boolean special(Key key){return key.id.startsWith("@");}
     private String label(Key key){
@@ -198,7 +251,7 @@ final class FastKeyboardView extends View {
         Key key=hit(event.getX(index),event.getY(index));if(key==null)return;
         int id=event.getPointerId(index);Press p=new Press(id,key,event.getX(index),event.getY(index),event.getEventTime());
         active.put(id,p);ordered.add(p);listener.feedback();invalidate();
-        if(key.id.equals(DELETE)||key.id.equals(SHIFT)||(key.letter&&!KeyboardLogic.holdCharacter(key.id,language).isEmpty()))handler.postAtTime(p.timer,Math.max(SystemClock.uptimeMillis(),p.startTime+p.holdDelay));
+        if(!calibration&&(key.id.equals(DELETE)||key.id.equals(SHIFT)||(key.letter&&!KeyboardLogic.holdCharacter(key.id,language).isEmpty())))handler.postAtTime(p.timer,Math.max(SystemClock.uptimeMillis(),p.startTime+p.holdDelay));
     }
     private void move(int id,float x,float y){
         Press p=active.get(id);if(p==null||p.cancelled||p.hold||p.resolved)return;
@@ -207,7 +260,7 @@ final class FastKeyboardView extends View {
         if(Math.abs(dx)>dp(14)||Math.abs(dy)>dp(14)){
             p.moved=true;handler.removeCallbacks(p.timer);
         }
-        if(p.key.id.equals(SPACE)&&Math.abs(dx)>dp(11)){
+        if(!calibration&&p.key.id.equals(SPACE)&&Math.abs(dx)>dp(11)){
             p.dragging=true;int steps=(int)((x-p.dragX)/dp(9));
             if(steps!=0){listener.moveCursor(Math.max(-10,Math.min(10,steps)));p.dragX+=steps*dp(9);}
         }else if(p.key.letter&&glideEnabled&&!p.disableGlide&&p.moved&&p.path.length()<40){
@@ -225,7 +278,7 @@ final class FastKeyboardView extends View {
         return KeyboardLogic.retarget(normalizedDistance(p.key,p.x,p.y),normalizedDistance(p.key,x,y),normalizedDistance(target,x,y),travel)?target.id:p.key.id;
     }
     private boolean accentEligible(Press p,long eventTime){
-        return p.key.letter&&KeyboardLogic.holdReached(p.startTime,eventTime,p.holdDelay,p.moved,p.disableGlide)
+        return !calibration&&p.key.letter&&KeyboardLogic.holdReached(p.startTime,eventTime,p.holdDelay,p.moved,p.disableGlide)
             &&!KeyboardLogic.holdCharacter(p.key.id,language).isEmpty();
     }
     private void finishEarlierTaps(long eventTime){
@@ -243,6 +296,7 @@ final class FastKeyboardView extends View {
     }
     private void up(int id,float x,float y,long eventTime){
         Press p=active.get(id);if(p==null)return;
+        p.lastX=x;p.lastY=y;
         handler.removeCallbacks(p.timer);handler.removeCallbacks(p.repeat);active.remove(id);
         if(!p.resolved){
             if(p.dragging)p.cancelled=true;
@@ -270,6 +324,11 @@ final class FastKeyboardView extends View {
         // Resolve taps in DOWN order so overlapping thumbs cannot reverse letters.
         ordered.drain(p->p.resolved,p->{
             if(p.cancelled||p.dispatched)return;p.dispatched=true;
+            if(!p.glideAction&&!protectedMode){
+                float px=(p.x+p.lastX)*.5f,py=(p.y+p.lastY)*.5f;
+                Key raw=rawHit(px,py);
+                listener.sample(new TouchSample(px,py,geometryEpoch,raw==null?"":raw.id,p.value,p.hold));
+            }
             if(p.glideAction)listener.glide(p.value,p.key.id);
             else if(p.hold)listener.held(p.value);
             else listener.key(p.value);

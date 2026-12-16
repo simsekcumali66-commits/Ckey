@@ -170,7 +170,7 @@ final class KeyboardLogic {
                 }
             }
         }
-        return new ArrayList<>(suggestions);
+        ArrayList<String> safe=new ArrayList<>(suggestions);safe.removeIf(ContextCorrector::blocked);return safe;
     }
     static List<String> nextWords(String previous,String lang){
         String p=fold(previous);

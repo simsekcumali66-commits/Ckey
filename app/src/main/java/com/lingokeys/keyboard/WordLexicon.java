@@ -79,6 +79,23 @@ final class WordLexicon {
         String c=KeyboardLogic.matchCase(typed,e.word);
         ranked.merge(c,score+e.penalty,Math::min);
     }
+    boolean contains(String typed){return exact.containsKey(typed.toLowerCase(Locale.ROOT));}
+    static final class Spell {
+        final String word;final int distance;final double frequencyPenalty;
+        Spell(String word,int distance,double frequencyPenalty){this.word=word;this.distance=distance;this.frequencyPenalty=frequencyPenalty;}
+    }
+    List<Spell> spelling(String typed,int maxCost){
+        String q=KeyboardLogic.fold(typed);if(q.length()<3||q.length()>26)return Collections.emptyList();
+        List<Spell> out=new ArrayList<>();
+        for(Entry e:entries){
+            if(Thread.currentThread().isInterrupted())return Collections.emptyList();
+            if(Math.abs(e.fold.length()-q.length())>maxCost/10||e.word.equals(typed.toLowerCase(Locale.ROOT)))continue;
+            int d=distance(q,e.fold);
+            if(d<=maxCost)out.add(new Spell(KeyboardLogic.matchCase(typed,e.word),d,e.penalty));
+        }
+        out.sort((a,b)->Double.compare(a.distance/10.0+a.frequencyPenalty,b.distance/10.0+b.frequencyPenalty));
+        return out.size()>18?new ArrayList<>(out.subList(0,18)):out;
+    }
     List<String> candidates(String typed){
         String q=KeyboardLogic.fold(typed);String lower=typed.toLowerCase(Locale.ROOT);
         if(q.isEmpty()||q.length()>26)return Collections.emptyList();

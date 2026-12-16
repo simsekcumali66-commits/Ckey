@@ -40,6 +40,15 @@ final class Prefs {
             .putBoolean("number_row",numberRow).putBoolean("dark_keyboard",dark).putBoolean("auto_correct",autoCorrect).putBoolean("glide_v3",glide).apply();
     }
     int holdMs(){return Math.max(50,Math.min(500,prefs.getInt("hold_ms",100)));}
+    boolean adaptive(){return prefs.getBoolean("adaptive_v5",true);}
+    boolean learning(){return prefs.getBoolean("learning_v5",true);}
+    boolean contextual(){return prefs.getBoolean("context_v5",true);}
+    int sensitivity(){return Math.max(0,Math.min(2,prefs.getInt("sensitivity_v5",1)));}
+    int holdFor(String key){return Math.max(50,Math.min(500,prefs.getInt("hold_v5_"+key,"i".equals(key)?Math.max(holdMs(),170):holdMs())));}
+    void saveLearning(boolean adaptive,boolean learning,boolean contextual,int sensitivity,int[] delays){
+        SharedPreferences.Editor e=prefs.edit().putBoolean("adaptive_v5",adaptive).putBoolean("learning_v5",learning).putBoolean("context_v5",contextual).putInt("sensitivity_v5",sensitivity);
+        String keys="icsuog";for(int i=0;i<keys.length();i++)e.putInt("hold_v5_"+keys.charAt(i),delays[i]);e.apply();
+    }
     String prompt(){return prefs.getString("custom_prompt","");}
     void savePrompt(String value,int holdMs){prefs.edit().putString("custom_prompt",value).putInt("hold_ms",holdMs).apply();}
     boolean instructions(){ return prefs.getBoolean("instructions",true); }

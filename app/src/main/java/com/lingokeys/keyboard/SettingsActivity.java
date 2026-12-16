@@ -19,6 +19,11 @@ public class SettingsActivity extends Activity {
     private Prefs prefs;
     private EditText key,prompt;
     private SeekBar holdDelay;
+    private final SeekBar[] individualHold=new SeekBar[6];
+    private Spinner sensitivity;
+    private Switch adaptive,learning,contextual;
+    private ProfileStore profileStore;
+    private TextView learningStats;
     private Spinner speaker,recipient,tone;
     private Switch live,instructions,vibration,sound,previews,suggestions,autoCaps,doubleSpace,numberRow,dark,autoCorrect,glide;
     private TextView status;
@@ -26,7 +31,7 @@ public class SettingsActivity extends Activity {
     private static final String[] GENDER={"male","female","unspecified"};
     private static final String[] TONE={"casual","neutral","formal"};
     @Override public void onCreate(Bundle state){
-        super.onCreate(state); prefs=new Prefs(this);
+        super.onCreate(state); prefs=new Prefs(this);profileStore=ProfileStore.get(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true);
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
@@ -67,7 +72,16 @@ public class SettingsActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar){}
             public void onStopTrackingTouch(SeekBar bar){}
         });
-        hint(typing,"Türkçe ve İspanyolca aksanlar için 50–500 ms. Yanlışlıkla aksan yazılırsa 150–200 ms deneyebilirsin.");
+        hint(typing,"Genel uzun basma süresi (50–500 ms). Aşağıdaki altı Türkçe harf için ayrı değerler kullanılır.");
+        String letters="icsuog";
+        for(int i=0;i<letters.length();i++){
+            String letter=letters.substring(i,i+1);TextView label=Ui.label(this,letter+" · "+prefs.holdFor(letter)+" ms",14,Ui.INK);typing.addView(label);
+            SeekBar bar=new SeekBar(this);bar.setMax(450);bar.setProgress(prefs.holdFor(letter)-50);typing.addView(bar);individualHold[i]=bar;
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                public void onProgressChanged(SeekBar b,int p,boolean u){label.setText(letter+" · "+(p+50)+" ms");}
+                public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
+            });
+        }
         vibration=toggle(typing,"Tuş titreşimi",prefs.vibration());
         sound=toggle(typing,"Tuş sesi",prefs.sound());
         previews=toggle(typing,"Hafif harf önizlemesi",prefs.previews());
@@ -78,6 +92,17 @@ public class SettingsActivity extends Activity {
         glide=toggle(typing,"Kaydırarak kelime yazma (deneysel, isteğe bağlı)",prefs.glide());
         numberRow=toggle(typing,"Sayı satırı",prefs.numberRow());
         dark=toggle(typing,"Koyu klavye teması",prefs.dark());
+        LinearLayout smart=section(root,"Kişisel yazma motoru");
+        adaptive=toggle(smart,"Adaptif dokunma alanları",prefs.adaptive());
+        learning=toggle(smart,"Dokunma ve düzeltme tercihlerini öğren",prefs.learning());
+        contextual=toggle(smart,"Son 5 kelimeyi bağlama göre düzelt",prefs.contextual());
+        sensitivity=spinner(smart,"Otomatik düzeltme hassasiyeti",new String[]{"Düşük","Dengeli","Yüksek"},prefs.sensitivity());
+        hint(smart,"Öneri çubuğu kişisel öğrenmeden bağımsızdır. Kalibrasyon ve düzeltme tercihleri yalnızca cihazda şifreli tutulur. Şifre ve kişiselleştirme kapalı alanlarda öğrenilmez.");
+        addButton(smart,"Dokunma kalibrasyonunu başlat",true,()->{if(save())startActivity(new Intent(this,CalibrationActivity.class));});
+        learningStats=Ui.label(this,"",13,Ui.INK);smart.addView(learningStats);updateLearningStats();
+        addButton(smart,"Öğrenilen profili sıfırla",false,()->new android.app.AlertDialog.Builder(this).setTitle("Kişisel profili sıfırla?")
+            .setMessage("Dikey ve yatay kalibrasyon, dokunma istatistikleri ve düzeltme tercihleri silinecek. API anahtarı ve prompt korunacak.")
+            .setNegativeButton("Vazgeç",null).setPositiveButton("Sıfırla",(d,w)->{profileStore.reset();updateLearningStats();}).show());
         status=Ui.label(this,"",14,Ui.DARK_GREEN);status.setPadding(0,Ui.dp(this,8),0,Ui.dp(this,4));
         addButton(root,"Ayarları kaydet",true,()->save());
         addButton(root,"Bağlantıyı test et",false,()->testConnection());
@@ -86,6 +111,13 @@ public class SettingsActivity extends Activity {
         hint(root,"Gizlilik: Şifre alanlarında ve özel yazma modunda çeviri devre dışıdır. Mesaj arşivi tutulmaz.");
         setContentView(scroll);
     }
+    @Override protected void onResume(){super.onResume();if(learningStats!=null){updateLearningStats();learningStats.postDelayed(this::updateLearningStats,500);}}
+    private void updateLearningStats(){
+        if(learningStats==null||profileStore==null)return;
+        LearningProfile p=profileStore.data();TouchModel a=p.touch(false),b=p.touch(true);
+        learningStats.setText("Dikey: "+a.samples()+" eğitim dokunuşu"+calibrationStats(a)+"\nYatay: "+b.samples()+" eğitim dokunuşu"+calibrationStats(b)+"\nOnaylanan düzeltme: "+p.accepted()+" · Geri alınan: "+p.rejected()+(profileStore.failed()?"\nŞifreli profil kaydetme/yükleme hatası.":""));
+    }
+    private String calibrationStats(TouchModel t){if(t.trials()==0)return "";return String.format(java.util.Locale.forLanguageTag("tr-TR")," · Test: %.1f%% → %.1f%%",100.0*t.errors()/t.trials(),100.0*t.adaptiveErrors()/t.trials());}
     private int index(String[] values,String value){for(int i=0;i<values.length;i++)if(values[i].equals(value))return i;return 0;}
     private void space(LinearLayout p,int height){View v=new View(this);p.addView(v,new LinearLayout.LayoutParams(1,Ui.dp(this,height)));}
     private LinearLayout section(LinearLayout root,String caption){
@@ -124,6 +156,8 @@ public class SettingsActivity extends Activity {
             prefs.saveTyping(vibration.isChecked(),sound.isChecked(),previews.isChecked(),suggestions.isChecked(),
                 autoCaps.isChecked(),doubleSpace.isChecked(),numberRow.isChecked(),dark.isChecked(),autoCorrect.isChecked(),glide.isChecked());
             prefs.savePrompt(instructionText,50+holdDelay.getProgress());
+            int[] delays=new int[6];for(int i=0;i<6;i++)delays[i]=50+individualHold[i].getProgress();
+            prefs.saveLearning(adaptive.isChecked(),learning.isChecked(),contextual.isChecked(),sensitivity.getSelectedItemPosition(),delays);
             status.setText("Ayarlar kaydedildi.");return true;
         }catch(Exception e){status.setText("Anahtar güvenli biçimde kaydedilemedi.");return false;}
     }

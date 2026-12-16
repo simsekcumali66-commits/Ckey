@@ -1,6 +1,6 @@
 # LingoKeys — Android DeepL çeviri klavyesi
 
-**v0.4.0 • English QWERTY • Android 8+ • DeepL API**
+**v0.5.0 • English QWERTY • Android 8+ • DeepL API**
 
 Bağımsız Android IME; Gboard veya DeepL'in resmi ürünü değildir. v0.4.0 özel çeviri promptu, ayarlanabilir aksan süresi ve çevrimdışı komşu tuş önerileri ekler. v0.3.0 tek yüzeyli çoklu dokunma motoru, boşluksuz hitbox, sabit satır yüksekliği ve menüsüz Türkçe uzun basma ekler. Önceki sürümle gelen özgün açık/koyu arayüz, standart İngilizce QWERTY (10/9/7 harf), gerçek zamanlı çeviri ve yazma araçları eklendi.
 
@@ -34,14 +34,23 @@ Android Studio: JDK 17, Android SDK 35, Gradle 8.9. `gradle :app:assembleDebug`.
 GitHub Actions: Android debug APK workflow; yerel mantık kontrolleri, APK derlemesi, imza doğrulaması, paket bilgileri, SHA-256. Çıktı `app/build/outputs/apk/debug/app-debug.apk`.
 
 ```sh
-javac -d /tmp/lingokeys-check app/src/main/java/com/lingokeys/keyboard/{KeyboardLogic,WordLexicon,PromptRules}.java tools/KeyboardLogicCheck.java
+javac -d /tmp/lingokeys-check app/src/main/java/com/lingokeys/keyboard/{KeyboardLogic,WordLexicon,PromptRules,TouchModel,LearningProfile,ContextCorrector}.java tools/KeyboardLogicCheck.java
 java -cp /tmp/lingokeys-check com.lingokeys.keyboard.KeyboardLogicCheck
 ```
 
-**Test imzası:** GitHub-hosted geçici debug imzası ilk sürümle farklı olabilir. Android güncellemeyi imza uyuşmazlığıyla reddederse önceki sürümü kaldırıp v0.4.0'ı kur; API anahtarı ve ayarlar yeniden girilir. Kişisel üretim imzası sonraki sürümler için ayrıca kurulmalıdır; anahtarlar herkese açık depoya konulmamalıdır.
+**Test imzası:** GitHub-hosted geçici debug imzası ilk sürümle farklı olabilir. Android güncellemeyi imza uyuşmazlığıyla reddederse önceki sürümü kaldırıp v0.5.0'ı kur; API anahtarı ve ayarlar yeniden girilir. Kişisel üretim imzası sonraki sürümler için ayrıca kurulmalıdır; anahtarlar herkese açık depoya konulmamalıdır.
 
 Gerçek telefonda test: normal yazma, basılı tutma, büyük harf, öneri, imleç kaydırma; ardından canlı çeviri panelinde Türkçe metni yazarken seçili mesaj alanının güncellenmesi, metnin iki kez eklenmemesi, uygulama/imleç değişince eski cevabın kullanılmaması, internet yokken metnin korunması ve karşılık beklenirken mesaj göndermeme. API anahtarı olan cihazda “Yorgunum” → “Estoy cansado”, “Çok güzelsin” → “Eres muy guapa” gibi örnekleri doğrula.
 
 ## Sözlük verileri
 
 Hermit Dave / FrequencyWords (OpenSubtitles 2018) verilerinden seçilen ve filtrelenen TR/EN/ES listeleri CC BY-SA 4.0 lisansı ile dağıtılır. Kaynak ve lisans: app/src/main/assets/lexicon/NOTICE.txt. Özel prompt yalnızca kullanıcı ayarı olarak cihazda saklanır ve özel talimatlar açıkken DeepL çeviri isteğine eklenir. Yazılan mesajlar sözlüğe eklenmez.
+
+## v0.5.0: kişisel dokunma ve çevrimdışı düzeltme
+
+- Ayarlar → Kişisel yazma motoru → Dokunma kalibrasyonu: gösterilen sabit örnek metni doğal hızda yaz. İlk tur harf merkezlerini öğrenir, ayrı doğrulama turu aynı dokunuşlarda eski ve yeni alanların hata oranını karşılaştırır. İstersen sonucu kaydet. Dikey/yatay profiller ayrıdır; tuş çizimleri değişmez.
+- M/silme sınırı, sağ/alt kenar başlangıç bias'ı, sınırlı (en çok yaklaşık 0,32 tuş genişliği ve 0,30 satır yüksekliği) adaptif merkezler, gerçek dokunuşla öğrenme. Silme merkezine dokunmak silme olarak kalır.
+- Altı Türkçe aksan için ayrı 50–500 ms uzun basma ayarı; i için 170 ms, diğerleri varsayılan 100 ms.
+- Çevrimdışı sıklık sözlüğü, yakın tuş/düzenleme mesafesi ve küçük sabit sözcük çifti modeli: boşlukta son 5 tamamlanmış kelime, cümle sonu/çeviriyi bitirme sırasında son cümle (normal girişte yalnızca klavyenin mevcut oturuma ait son 240 karakteri, en fazla 60 kelime) kontrol edilir. Bu tam kapsamlı bir üretken dil modeli değildir; bilinmeyen/kararsız sözcükler korunur.
+- Düzeltme hassasiyeti, geri alma (↶) ve kişisel tercihler. Öğrenme öneri çubuğunu etkilemez; öneri çubuğunda temel küfür filtresi vardır ve bilerek yazılan metin değiştirilmez. Filtre kapsamlı bir içerik sınıflandırıcısı değildir.
+- Öğrenilen harf merkezi istatistikleri ve tuzlu düzeltme çifti özetleri, Android Keystore AES-GCM ile yerelde saklanır. Ham dokunma listesi ve sohbet geçmişi diske yazılmaz; korumalı alanlarda öğrenme ve düzeltme kapalıdır. Ayarlardan profil sıfırlanabilir. Derleme testleri fiziksel cihaz ölçümü değildir; gerçek kalibrasyon sonuçları telefonda doğrulanmalıdır.
