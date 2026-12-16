@@ -9,7 +9,7 @@ Bağımsız Android IME; Gboard veya DeepL'in resmi ürünü değildir. v0.2.0 i
 1. APK'yı yükle, LingoKeys'i etkinleştir ve klavye olarak seç.
 2. Ayarlardan kişisel DeepL API anahtarını gir, kaydet. API anahtarı depoya veya uygulama paketine gömülmez.
 3. Mesaj yazarken klavye üzerindeki **DeepL** düğmesine dokun. Varsayılan çeviri yönü TR → ES, konuşmacı erkek, muhatap kadın, samimi dil.
-4. Türkçe yaz. Yaklaşık 500 ms'lik duraklamadan sonra DeepL'e çeviri isteği gönderilir; başarılı cevap mesaj alanına eklenir. Yeni cevap yalnızca bu oturumun daha önce eklediği çevirinin yerine yazılır. API gecikmesi bağlantıya göre değişebilir.
+4. Türkçe yaz. Yaklaşık 500 ms'lik duraklamada veya kesintisiz yazarken en geç yaklaşık 1,5 saniye sonra DeepL'e çeviri isteği gönderilir; başarılı cevap mesaj alanına eklenir (ağ gecikmesi ve devam eden istekler süreyi uzatabilir). Yeni cevap yalnızca bu oturumun daha önce eklediği çevirinin yerine yazılır. API gecikmesi bağlantıya göre değişebilir.
 5. Bitti/✓, son çeviriyi tamamlar ve klavye alanını yeni mesaj için hazırlar. Mesaj kendiliğinden gönderilmez.
 6. Canlı çeviri ayarlardan kapatılabilir; bu durumda ↻ ile çevir, Ekle ile metni yerleştir.
 

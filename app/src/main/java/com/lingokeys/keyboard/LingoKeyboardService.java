@@ -40,12 +40,13 @@ import java.util.concurrent.Future;
 /** English QWERTY keyboard with local typing tools and user-controlled live DeepL translation. */
 public class LingoKeyboardService extends InputMethodService {
     private static final int MAX_LENGTH=4000;
-    private static final long DEBOUNCE_MS=500;
+    private static final long DEBOUNCE_MS=500, MAX_WAIT_MS=1500;
     private Prefs prefs;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService executor=Executors.newFixedThreadPool(2);
     private Future<?> active;
-    private long generation=0;
+    private long generation=0, pendingSince=0;
+    private String requestText="";
     private boolean panel=false,reverse=false,shift=false,caps=false,protectedField=true,shown=false;
     private boolean emoji=false,finishAfterResponse=false,liveBlocked=false;
     private int symbols=0, draftCursor=0, selectionStart=-1,selectionEnd=-1,anchor=-1,expectedCursor=-1;
@@ -162,10 +163,10 @@ public class LingoKeyboardService extends InputMethodService {
         LinearLayout options=new LinearLayout(this);panelArea.addView(options);
         directionButton=button(options,reverse?"ES → TR":"TR → ES",1.5f,32,controlColor,ink,()->cycleLanguage());
         TextView speaker=button(options,"Ben: "+gender(prefs.speaker()),1f,32,keyColor,ink,()->{
-            prefs.speaker(nextGender(prefs.speaker()));changed();buildPanel();
+            prefs.speaker(nextGender(prefs.speaker()));invalidateRequest();changed();buildPanel();
         });
         TextView recipient=button(options,"O: "+gender(prefs.recipient()),1f,32,keyColor,ink,()->{
-            prefs.recipient(nextGender(prefs.recipient()));changed();buildPanel();
+            prefs.recipient(nextGender(prefs.recipient()));invalidateRequest();changed();buildPanel();
         });
         speaker.setEnabled(!reverse);recipient.setEnabled(!reverse);
         speaker.setAlpha(reverse?.45f:1f);recipient.setAlpha(reverse?.45f:1f);
@@ -501,22 +502,37 @@ public class LingoKeyboardService extends InputMethodService {
         resetTranslationDraft(false);anchor=selectionEnd;expectedCursor=selectionEnd;notice="Metni yaz";autoShift();buildKeys();renderPanel();renderSuggestions();
     }
     private void changed(){
-        invalidateRequest();result="";translatedDraft="";
-        if(draft.toString().trim().isEmpty()){
+        String source=draft.toString();
+        // Keep an in-flight prefix request when the user is appending letters. A result for
+        // that exact prefix may update the field, then a newer request catches up. Edits to
+        // the middle, deletion, language and gender changes invalidate the old request.
+        boolean prefixInFlight=prefs.live()&&active!=null&&!requestText.isEmpty()&&source.startsWith(requestText)&&source.length()>requestText.length();
+        if(!prefixInFlight)invalidateRequest();
+        else{handler.removeCallbacks(autoTranslate);finishAfterResponse=false;}
+        result="";translatedDraft="";
+        if(source.trim().isEmpty()){
+            pendingSince=0;
             if(!lastApplied.isEmpty()&&!applyLive("")){abandonLive("İmleç değişti. Eski çeviri korundu.");return;}
             notice="Metni yaz";
         }else{
             notice=prefs.live()?"Çeviri güncelleniyor…":"Çevir'e dokun";
-            if(panel&&shown&&!protectedField&&prefs.live()&&!liveBlocked)handler.postDelayed(autoTranslate,DEBOUNCE_MS);
+            if(panel&&shown&&!protectedField&&prefs.live()&&!liveBlocked&&active==null)scheduleLive();
         }
         renderPanel();renderSuggestions();
     }
+    private void scheduleLive(){
+        handler.removeCallbacks(autoTranslate);
+        long now=SystemClock.uptimeMillis();
+        if(pendingSince==0)pendingSince=now;
+        long delay=Math.max(0,Math.min(DEBOUNCE_MS,MAX_WAIT_MS-(now-pendingSince)));
+        handler.postDelayed(autoTranslate,delay);
+    }
     private void invalidateRequest(){
         generation++;finishAfterResponse=false;handler.removeCallbacks(autoTranslate);
-        if(active!=null){active.cancel(true);active=null;}
+        if(active!=null){active.cancel(true);active=null;requestText="";pendingSince=0;}
     }
     private void resetTranslationDraft(boolean blocked){
-        invalidateRequest();draft.setLength(0);draftCursor=0;result="";translatedDraft="";lastApplied="";notice="";liveBlocked=blocked;lastSpace=0;
+        invalidateRequest();pendingSince=0;requestText="";draft.setLength(0);draftCursor=0;result="";translatedDraft="";lastApplied="";notice="";liveBlocked=blocked;lastSpace=0;
     }
     private void resetSession(){resetTranslationDraft(false);panel=false;anchor=-1;expectedCursor=-1;shift=false;caps=false;lastShift=0;}
     private void abandonLive(String why){
@@ -527,9 +543,9 @@ public class LingoKeyboardService extends InputMethodService {
         boolean live=prefs.live();
         if(live&&!validOwnedSuffix()){abandonLive("İmleç değişti. Eski çeviri korundu.");return;}
         if(active!=null){if(finish)finishAfterResponse=true;return;}
-        handler.removeCallbacks(autoTranslate);generation++;finishAfterResponse=finish;
+        handler.removeCallbacks(autoTranslate);pendingSince=0;generation++;finishAfterResponse=finish;
         notice="DeepL çeviriyor…";renderPanel();
-        final long ticket=generation;final String text=draft.toString();
+        final long ticket=generation;final String text=draft.toString();requestText=text;
         final boolean direction=reverse;final String s=prefs.speaker(),r=prefs.recipient(),tone=prefs.tone();final boolean rules=prefs.instructions();
         active=executor.submit(()->{
             String output="",message="";
@@ -538,17 +554,24 @@ public class LingoKeyboardService extends InputMethodService {
             catch(Exception e){message="Bağlantı/API anahtarını kontrol et.";}
             final String translated=output,detail=message;
             handler.post(()->{
-                if(ticket!=generation||!shown||protectedField||!panel||!text.equals(draft.toString()))return;
-                active=null;result=translated;notice=detail;
+                String current=draft.toString();
+                if(ticket!=generation||!shown||protectedField||!panel||(!text.equals(current)&&!(live&&current.startsWith(text))))return;
+                boolean latest=text.equals(current), finishRequested=finishAfterResponse;
+                active=null;requestText="";result=translated;notice=detail;
                 if(!translated.isEmpty()){
                     translatedDraft=text;
                     if(live){
                         if(!applyLive(translated)){abandonLive("Metin alanı değişti. Otomatik ekleme durduruldu.");return;}
                         notice="Mesaj alanı güncellendi";
                     }
-                    if(finishAfterResponse){finishAfterResponse=false;finishOrInsert();return;}
+                    if(latest&&finishRequested){finishAfterResponse=false;finishOrInsert();return;}
                 }
-                finishAfterResponse=false;renderPanel();
+                finishAfterResponse=false;
+                if(!latest&&live){
+                    if(!translated.isEmpty()&&finishRequested){requestTranslation(true);return;}
+                    if(!translated.isEmpty()){notice="Çeviri güncelleniyor…";scheduleLive();}
+                }
+                renderPanel();
             });
         });
     }
