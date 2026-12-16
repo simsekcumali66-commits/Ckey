@@ -118,12 +118,16 @@ public final class KeyboardLogicCheck {
         check(!new String(serialized,java.nio.charset.StandardCharsets.ISO_8859_1).contains("mqtest"),"no raw correction pair serialized");
         LearningProfile restored=LearningProfile.decode(serialized);
         check(restored.weight("mqtest","test","TR")==-2&&restored.touch(false).samples()==touch.samples(),"learning roundtrip");
+        try(java.io.Reader model=new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(java.nio.file.Path.of("app/src/main/assets/context/tr.tsv.gz"))),java.nio.charset.StandardCharsets.UTF_8)){
+            SentenceLanguageModel.install("TR",SentenceLanguageModel.read(model));
+        }
+        check(SentenceLanguageModel.get("TR").size()==23834,"public corpus sentence model loaded");
         ContextCorrector.Feedback noFeedback=(a,b,l)->0;
         check(ContextCorrector.revise("merhabs ", "TR",1,false,java.util.Map.of(),noFeedback).text.equals("merhaba "),"adjacent typo automatic correction");
         check(ContextCorrector.revise("bugun cok guzel bir gun ", "TR",1,false,java.util.Map.of(),noFeedback).text.equals("bugün çok güzel bir gün "),"accent restoration and sentence context");
         check(ContextCorrector.revise("merhabs","TR",1,false,java.util.Map.of(),noFeedback).text.equals("merhabs"),"unfinished word not corrected");
         check(ContextCorrector.revise("merhabs","TR",1,true,java.util.Map.of(),noFeedback).text.equals("merhaba"),"explicit sentence finish checks final word");
-        check(ContextCorrector.revise("merhabs bir iki üç dört beş altı ","TR",1,false,java.util.Map.of(),noFeedback).text.startsWith("merhabs"),"rolling window does not rewrite older words");
+        check(ContextCorrector.revise("merhabs bir iki üç dört beş altı ","TR",1,false,java.util.Map.of(),noFeedback).text.startsWith("merhaba"),"whole current sentence revisits older words");
         check(ContextCorrector.revise("merhabs bir iki üç dört beş altı.","TR",1,true,java.util.Map.of(),noFeedback).text.startsWith("merhaba"),"sentence boundary checks entire recent sentence");
         check(ContextCorrector.revise("teşekkue ederim ","TR",1,false,java.util.Map.of(),noFeedback).text.equals("teşekkür ederim "),"right-side phrase context");
         check(ContextCorrector.revise("merhabs ","TR",1,false,java.util.Map.of(),(a,b,l)->-9).text.equals("merhabs "),"rejected correction not repeated");
@@ -131,6 +135,16 @@ public final class KeyboardLogicCheck {
         check(ContextCorrector.revise("abc@merhabs.com ","TR",1,true,java.util.Map.of(),noFeedback).text.equals("abc@merhabs.com "),"email protected from correction");
         check(ContextCorrector.revise("http://merhabs.com ","TR",1,true,java.util.Map.of(),noFeedback).text.equals("http://merhabs.com "),"URL protected from correction");
         check(ContextCorrector.revise("yarrak ","TR",1,true,java.util.Map.of(),noFeedback).text.equals("yarrak "),"deliberate profanity preserved");
+        WordLexicon.install("TEST",WordLexicon.read(new java.io.StringReader("gun 6000000\ngul 6000000\nbir 6000000\nsessiz 6000000\nsonra 6000000\nbaska 6000000\nyine 6000000\ntakvim 6000000\nbahce 6000000\n")));
+        SentenceLanguageModel.install("TEST",SentenceLanguageModel.read(new java.io.StringReader("C\tgun\ttakvim\t250\nC\tbahce\tgul\t250\n")));
+        String longPrefix="gum bir sessiz sonra baska yine ";
+        ContextCorrector.Result dated=ContextCorrector.revise(longPrefix+"takvim ", "TEST",1,false,java.util.Map.of(),noFeedback);
+        check(dated.text.startsWith("gun "), "distant sentence context selects date candidate");
+        ContextCorrector.Result garden=ContextCorrector.revise(longPrefix+"bahce", "TEST",1,false,java.util.Map.of(),noFeedback);
+        check(garden.text.startsWith("gul ")&&garden.text.endsWith("bahce"), "distant unfinished word changes earlier candidate without rewriting current word");
+        ContextCorrector.Result reselected=ContextCorrector.revise(dated.text.replace("takvim ","bahce "), "TEST",1,false,dated.originals,noFeedback);
+        check(reselected.text.startsWith("gul "), "original typo retained for later re-selection");
+        check(ContextCorrector.revise("merhabs. Bir iki üç ", "TR",1,false,java.util.Map.of(),noFeedback).text.startsWith("merhabs."), "previous sentence left untouched");
         check(KeyboardLogic.suggestions("ya","TR").stream().noneMatch(ContextCorrector::blocked),"suggestions exclude blocked candidate words");
         check(KeyboardLogic.suggestions("ya","TR").equals(KeyboardLogic.suggestions("ya","TR")),"public suggestions independent of learning data");
         check(WordLexicon.get("TR").contains("kelimeyi")&&WordLexicon.get("TR").contains("basıyorum")&&WordLexicon.get("TR").contains("yazdıktan"),"inflected Turkish forms present");

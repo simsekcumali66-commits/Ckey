@@ -112,6 +112,9 @@ public class LingoKeyboardService extends InputMethodService {
                     if(!readers.isEmpty())WordLexicon.install(lang,WordLexicon.readAll(readers));
                 }catch(java.io.IOException ignored){for(java.io.Reader reader:readers)try{reader.close();}catch(java.io.IOException e){}}
             }
+            try(java.io.Reader model=new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(getAssets().open("context/tr.tsv.gz")),java.nio.charset.StandardCharsets.UTF_8)){
+                SentenceLanguageModel.install("TR",SentenceLanguageModel.read(model));
+            }catch(java.io.IOException ignored){}
             handler.post(()->{if(shown){renderSuggestions();scheduleCorrection(false,false);}});
         });
     }
@@ -403,7 +406,7 @@ public class LingoKeyboardService extends InputMethodService {
         if(protectedField||info==null)return;
         if(android.os.Build.VERSION.SDK_INT>=30){
             CharSequence before=info.getInitialTextBeforeCursor(192,0);
-            if(before!=null){normalBefore.append(before);normalKnown=true;}
+            if(before!=null){normalBefore.append(before);trimNormal();normalKnown=true;}
         }
         if(!normalKnown)scheduleContextSync();
     }
@@ -412,10 +415,10 @@ public class LingoKeyboardService extends InputMethodService {
         if(!shown||panel||protectedField)return;
         if(SystemClock.uptimeMillis()-lastTypedAt<150){scheduleContextSync();return;}
         InputConnection ic=getCurrentInputConnection();if(ic==null)return;
-        CharSequence before=ic.getTextBeforeCursor(192,0);
+        CharSequence before=ic.getTextBeforeCursor(Math.max(192,ownedTail.length()),0);
         if(before!=null){
             if(!before.toString().endsWith(ownedTail.toString()))clearCorrectionState(true);
-            normalBefore.setLength(0);normalBefore.append(before);normalKnown=true;normalCaret=selectionEnd;normalOwnCursors.clear();
+            normalBefore.setLength(0);normalBefore.append(before);trimNormal();normalKnown=true;normalCaret=selectionEnd;normalOwnCursors.clear();
         }
         boolean old=shift;autoShift();if(old!=shift)buildKeys();renderSuggestions();
     }
@@ -429,7 +432,7 @@ public class LingoKeyboardService extends InputMethodService {
         if(removed>ownedTail.length()){ownedTail.setLength(0);originalWords.clear();}
         else if(removed>0)ownedTail.delete(ownedTail.length()-removed,ownedTail.length());
         ownedTail.append(inserted);
-        if(ownedTail.length()>240){int cut=ownedTail.length()-240;while(cut<ownedTail.length()&&Character.isLetter(ownedTail.charAt(cut)))cut++;ownedTail.delete(0,cut);originalWords.clear();undo=null;updateUndo();}
+        if(ownedTail.length()>1536){int cut=ownedTail.length()-1536;while(cut<ownedTail.length()&&Character.isLetter(ownedTail.charAt(cut)))cut++;ownedTail.delete(0,cut);originalWords.clear();undo=null;updateUndo();}
         int cut=Math.max(0,normalBefore.length()-removed);
         normalBefore.delete(cut,normalBefore.length());normalBefore.append(inserted);trimNormal();
         if(normalCaret<0)normalCaret=selectionEnd;

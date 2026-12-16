@@ -95,9 +95,9 @@ public class SettingsActivity extends Activity {
         LinearLayout smart=section(root,"Kişisel yazma motoru");
         adaptive=toggle(smart,"Adaptif dokunma alanları",prefs.adaptive());
         learning=toggle(smart,"Dokunma ve düzeltme tercihlerini öğren",prefs.learning());
-        contextual=toggle(smart,"Son 5 kelimeyi bağlama göre düzelt",prefs.contextual());
+        contextual=toggle(smart,"Cümlenin tamamına göre kelime seç",prefs.contextual());
         sensitivity=spinner(smart,"Otomatik düzeltme hassasiyeti",new String[]{"Düşük","Dengeli","Yüksek"},prefs.sensitivity());
-        hint(smart,"Öneri çubuğu kişisel öğrenmeden bağımsızdır. Kalibrasyon ve düzeltme tercihleri yalnızca cihazda şifreli tutulur. Şifre ve kişiselleştirme kapalı alanlarda öğrenilmez.");
+        hint(smart,"Türkçe cümle bağlamı cihazdaki dil modeliyle değerlendirilir. Sonraki kelimeler önceki seçimleri değiştirebilir. Öneri çubuğu kişisel öğrenmeden bağımsızdır. Kalibrasyon ve düzeltme tercihleri yalnızca cihazda şifreli tutulur. Şifre ve kişiselleştirme kapalı alanlarda öğrenilmez.");
         addButton(smart,"Dokunma kalibrasyonunu başlat",true,()->{if(save())startActivity(new Intent(this,CalibrationActivity.class));});
         learningStats=Ui.label(this,"",13,Ui.INK);smart.addView(learningStats);updateLearningStats();
         addButton(smart,"Öğrenilen profili sıfırla",false,()->new android.app.AlertDialog.Builder(this).setTitle("Kişisel profili sıfırla?")

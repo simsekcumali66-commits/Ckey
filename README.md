@@ -60,3 +60,21 @@ Hermit Dave / FrequencyWords (OpenSubtitles 2018) verilerinden seçilen ve filtr
 Türkçe sözlük yaklaşık 49.239 farklı kelimeye genişletildi (İngilizce ve İspanyolca dahil yaklaşık 56.194). Corpus listesi parçaları ve sık çekimli ek formlar uygulama içinde çevrimdışı yüklenir. Sözlükteki komşu tuş tabanlı mesafe araması çalışma dizilerini yeniden kullanır; düzeltme işlemleri arka planda kalır. Uzun kelimelerde birden çok yakın tuş hatasını düzeltebilen eşiğe geçildi. Önceki tamamlanmış kelimeler, sonraki kelime henüz bitmemişken kısa bir yazma duraklamasında da kontrol edilir; uygulamanın mevcut metnini değiştirmeden önce IME'nin eklediği tam son ek doğrulanır.
 
 Silme tuşunun hiçbir sabit dokunma alanı M'ye aktarılmaz. Yalnızca iki alan arasındaki belirgin, kısa ve karşı tarafa geçen parmak hareketi ilk seçimi değiştirebilir; silme merkezindeki basışlar silme olarak kalır.
+
+## 0.6.0 — Sentence-level correction
+The Turkish offline model jointly ranks competing spellings using the current
+sentence, rather than independent words or a five-word window. The beam search
+uses adjacent pairs, triples and non-adjacent word associations. A later word can
+revise an earlier automatic choice; original spellings are retained in the
+current editing session for this purpose. Unfinished words are context only.
+Known words are changed conservatively; exact editor ownership and undo rejection
+remain enforced. Evaluates up to 80 words and 1,536 IME-owned characters in the
+normal editor. English and Spanish retain lightweight phrase scoring, not the
+trained Turkish model. This is a compact statistical model, not an LLM.
+
+Model: 18,408 public Turkish sentences from
+[UD Turkish BOUN](https://github.com/UniversalDependencies/UD_Turkish-BOUN) and
+[UD Turkish Kenet](https://github.com/UniversalDependencies/UD_Turkish-Kenet).
+The derived model is CC BY-SA 4.0; see
+[model attribution](app/src/main/assets/context/NOTICE.txt).
+No private user message is used to build the corpus or sent out for correction.

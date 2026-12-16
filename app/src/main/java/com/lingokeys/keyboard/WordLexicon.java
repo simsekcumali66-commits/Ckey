@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** Immutable ranked offline word list; never learns from text typed by the user. */
 final class WordLexicon {
@@ -23,13 +24,14 @@ final class WordLexicon {
     private final List<Entry> entries;
     private final Map<String,List<Entry>> prefixes;
     private final Map<String,Entry> exact;
+    private final Map<String,List<Entry>> folded;
     private final List<List<Entry>> byLength;
     private WordLexicon(List<Entry> words){
         words.sort((a,b)->Long.compare(b.count,a.count));
-        entries=Collections.unmodifiableList(words);prefixes=new HashMap<>();exact=new HashMap<>();byLength=new ArrayList<>();
+        entries=Collections.unmodifiableList(words);prefixes=new HashMap<>();exact=new HashMap<>();folded=new HashMap<>();byLength=new ArrayList<>();
         for(int i=0;i<27;i++)byLength.add(new ArrayList<>());
         for(Entry e:words){
-            exact.putIfAbsent(e.word,e);if(e.fold.length()<byLength.size())byLength.get(e.fold.length()).add(e);
+            exact.putIfAbsent(e.word,e);folded.computeIfAbsent(e.fold,k->new ArrayList<>()).add(e);if(e.fold.length()<byLength.size())byLength.get(e.fold.length()).add(e);
             for(int n=1;n<=Math.min(5,e.fold.length());n++){
                 String prefix=e.fold.substring(0,n);
                 List<Entry> list=prefixes.computeIfAbsent(prefix,k->new ArrayList<>());
@@ -99,6 +101,27 @@ final class WordLexicon {
     static final class Spell {
         final String word;final int distance;final double frequencyPenalty;
         Spell(String word,int distance,double frequencyPenalty){this.word=word;this.distance=distance;this.frequencyPenalty=frequencyPenalty;}
+    }
+    /** Cheap, deliberately narrow alternatives for existing dictionary words. */
+    List<Spell> nearKnown(String typed){
+        String q=KeyboardLogic.fold(typed);List<Spell> out=new ArrayList<>();
+        if(q.length()<3||q.length()>26)return out;
+        Set<String> forms=new java.util.HashSet<>();forms.add(q);
+        char[] chars=q.toCharArray();
+        for(int i=0;i<chars.length;i++){
+            char old=chars[i];
+            for(char c='a';c<='z';c++)if(c!=old&&neighbor(old,c)){chars[i]=c;forms.add(new String(chars));}
+            chars[i]=old;
+            if(i+1<chars.length){
+                char next=chars[i+1];chars[i]=next;chars[i+1]=old;forms.add(new String(chars));chars[i]=old;chars[i+1]=next;
+            }
+        }
+        for(String form:forms){
+            List<Entry> group=folded.get(form);if(group==null)continue;
+            for(Entry e:group)if(!e.word.equals(typed.toLowerCase(Locale.ROOT)))out.add(new Spell(KeyboardLogic.matchCase(typed,e.word),distance(q,e.fold),e.penalty));
+        }
+        out.sort((a,b)->Double.compare(a.distance/10.0+a.frequencyPenalty,b.distance/10.0+b.frequencyPenalty));
+        return out.size()>24?new ArrayList<>(out.subList(0,24)):out;
     }
     List<Spell> spelling(String typed,int maxCost){
         String q=KeyboardLogic.fold(typed);if(q.length()<3||q.length()>26)return Collections.emptyList();

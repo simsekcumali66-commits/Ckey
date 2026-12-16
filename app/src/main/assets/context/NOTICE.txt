@@ -1,0 +1,18 @@
+Turkish sentence context model, LingoKeys 0.6.0
+Derived statistical model (modified), CC BY-SA 4.0
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Source corpora:
+Universal Dependencies, UD Turkish BOUN, training split (7,803 sentences)
+https://github.com/UniversalDependencies/UD_Turkish-BOUN
+Universal Dependencies, UD Turkish Kenet, first 10,605 training sentences
+https://github.com/UniversalDependencies/UD_Turkish-Kenet
+See the linked repositories for contributor attribution and data provenance.
+The source treebanks use CC BY-SA 4.0.
+
+Model transformation: fold words to a shared spelling representation, count adjacent
+bigrams, trigrams, and nonadjacent within-sentence co-occurrences, then quantize
+smoothed positive association weights. 18,408 public source sentences; 18,972
+punctuation-separated segments; 161,656 word occurrences. 13,359 bigrams,
+3,800 trigrams and 6,675 nonadjacent associations. No raw source sentences or
+private keyboard input are shipped in this model.
