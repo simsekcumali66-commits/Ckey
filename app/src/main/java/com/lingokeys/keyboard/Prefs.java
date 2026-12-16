@@ -20,13 +20,31 @@ final class Prefs {
     String speaker(){ return prefs.getString("speaker","male"); }
     String recipient(){ return prefs.getString("recipient","female"); }
     String tone(){ return prefs.getString("tone","casual"); }
-    boolean live(){ return prefs.getBoolean("live",false); }
+    boolean live(){ return prefs.getBoolean("live_v2",true); }
+    boolean vibration(){ return prefs.getBoolean("vibration",true); }
+    boolean sound(){ return prefs.getBoolean("key_sound",false); }
+    boolean previews(){ return prefs.getBoolean("key_previews",true); }
+    boolean suggestions(){ return prefs.getBoolean("suggestions",true); }
+    boolean autoCaps(){ return prefs.getBoolean("auto_caps",true); }
+    boolean doubleSpace(){ return prefs.getBoolean("double_space",true); }
+    boolean numberRow(){ return prefs.getBoolean("number_row",false); }
+    boolean dark(){ return prefs.getBoolean("dark_keyboard",false); }
+    boolean glide(){return prefs.getBoolean("glide",true);}
+    boolean autoCorrect(){ return prefs.getBoolean("auto_correct",false); }
+    String typingLanguage(){return prefs.getString("typing_language","TR");}
+    void typingLanguage(String value){prefs.edit().putString("typing_language",value).apply();}
+    void saveTyping(boolean vibration,boolean sound,boolean previews,boolean suggestions,boolean autoCaps,
+            boolean doubleSpace,boolean numberRow,boolean dark,boolean autoCorrect,boolean glide){
+        prefs.edit().putBoolean("vibration",vibration).putBoolean("key_sound",sound).putBoolean("key_previews",previews)
+            .putBoolean("suggestions",suggestions).putBoolean("auto_caps",autoCaps).putBoolean("double_space",doubleSpace)
+            .putBoolean("number_row",numberRow).putBoolean("dark_keyboard",dark).putBoolean("auto_correct",autoCorrect).putBoolean("glide",glide).apply();
+    }
     boolean instructions(){ return prefs.getBoolean("instructions",true); }
     void speaker(String value){ prefs.edit().putString("speaker",value).apply(); }
     void recipient(String value){ prefs.edit().putString("recipient",value).apply(); }
     void save(String speaker,String recipient,String tone,boolean live,boolean instructions){
         prefs.edit().putString("speaker",speaker).putString("recipient",recipient)
-                .putString("tone",tone).putBoolean("live",live).putBoolean("instructions",instructions).apply();
+                .putString("tone",tone).putBoolean("live_v2",live).putBoolean("instructions",instructions).apply();
     }
     boolean hasKey(){return prefs.contains("key_data") && prefs.contains("key_iv");}
     private SecretKey secret(boolean create) throws Exception {

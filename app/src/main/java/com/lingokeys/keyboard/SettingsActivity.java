@@ -19,7 +19,7 @@ public class SettingsActivity extends Activity {
     private Prefs prefs;
     private EditText key;
     private Spinner speaker,recipient,tone;
-    private Switch live,instructions;
+    private Switch live,instructions,vibration,sound,previews,suggestions,autoCaps,doubleSpace,numberRow,dark,autoCorrect,glide;
     private TextView status;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private static final String[] GENDER={"male","female","unspecified"};
@@ -50,8 +50,20 @@ public class SettingsActivity extends Activity {
         tone=spinner(language,"Konuşma biçimi",new String[]{"Samimi (tú)","Nötr","Resmî (usted)"},index(TONE,prefs.tone()));
         instructions=new Switch(this);instructions.setText("DeepL özel talimatları");instructions.setChecked(prefs.instructions());language.addView(instructions);
         hint(language,"Cinsiyet bağlamı her zaman kullanılır. Bu ek seçenek destekleyen API planlarında doğrudan dilbilgisi talimatı gönderir; sonuç kesin değildir.");
-        live=new Switch(this);live.setText("Yazarken otomatik önizleme");live.setChecked(prefs.live());language.addView(live);
-        hint(language,"Yazma durduktan yaklaşık 1,2 saniye sonra çeviri ister. Her istek kotadan düşebilir. Kapalıyken yalnızca Çevir düğmesi ile gönderilir.");
+        live=new Switch(this);live.setText("Yazarken canlı çeviri");live.setChecked(prefs.live());language.addView(live);
+        hint(language,"Yaklaşık 0,5 saniyelik duraklamada DeepL çevirisi mesaj alanını günceller. Her istek kotadan düşebilir. Kapalıyken elle Çevir / Ekle yapılır.");
+        LinearLayout typing=section(root,"Yazma deneyimi");
+        hint(typing,"English QWERTY · Türkçe ve İspanyolca aksanlar için harfe uzun bas. Boşluk tuşunda kaydırarak imleci taşı.");
+        vibration=toggle(typing,"Tuş titreşimi",prefs.vibration());
+        sound=toggle(typing,"Tuş sesi",prefs.sound());
+        previews=toggle(typing,"Harf önizlemesi",prefs.previews());
+        suggestions=toggle(typing,"Yerel kelime önerileri",prefs.suggestions());
+        autoCaps=toggle(typing,"Otomatik büyük harf",prefs.autoCaps());
+        doubleSpace=toggle(typing,"Çift boşlukla nokta",prefs.doubleSpace());
+        autoCorrect=toggle(typing,"Türkçe aksan ve yaygın yazım düzeltme",prefs.autoCorrect());
+        glide=toggle(typing,"Kaydırarak kelime yazma (deneysel)",prefs.glide());
+        numberRow=toggle(typing,"Sayı satırı",prefs.numberRow());
+        dark=toggle(typing,"Koyu klavye teması",prefs.dark());
         status=Ui.label(this,"",14,Ui.DARK_GREEN);status.setPadding(0,Ui.dp(this,8),0,Ui.dp(this,4));
         addButton(root,"Ayarları kaydet",true,()->save());
         addButton(root,"Bağlantıyı test et",false,()->testConnection());
@@ -79,6 +91,10 @@ public class SettingsActivity extends Activity {
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);s.setSelection(selected);
         parent.addView(s,new LinearLayout.LayoutParams(-1,Ui.dp(this,48)));return s;
     }
+    private Switch toggle(LinearLayout parent,String label,boolean enabled){
+        Switch sw=new Switch(this);sw.setText(label);sw.setChecked(enabled);
+        sw.setMinHeight(Ui.dp(this,44));parent.addView(sw);return sw;
+    }
     private boolean save(){
         try{
             String candidate=key.getText().toString().trim();
@@ -88,6 +104,8 @@ public class SettingsActivity extends Activity {
             }
             prefs.save(GENDER[speaker.getSelectedItemPosition()],GENDER[recipient.getSelectedItemPosition()],
                 TONE[tone.getSelectedItemPosition()],live.isChecked(),instructions.isChecked());
+            prefs.saveTyping(vibration.isChecked(),sound.isChecked(),previews.isChecked(),suggestions.isChecked(),
+                autoCaps.isChecked(),doubleSpace.isChecked(),numberRow.isChecked(),dark.isChecked(),autoCorrect.isChecked(),glide.isChecked());
             status.setText("Ayarlar kaydedildi.");return true;
         }catch(Exception e){status.setText("Anahtar güvenli biçimde kaydedilemedi.");return false;}
     }

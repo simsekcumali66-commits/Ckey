@@ -1,73 +1,43 @@
-# LingoKeys – Android çeviri klavyesi
+# LingoKeys — Android DeepL çeviri klavyesi
 
-Sürüm 0.1.0 • Yerel Android InputMethodService • Java 17 • Android 8.0+
+**v0.2.0 • English QWERTY • Android 8+ • DeepL API**
 
-Kendi DeepL API anahtarını kullanarak Türkçe ve İspanyolca arasında mesaj çevirir. Varsayılan konuşmacı **erkek**, muhatap **kadın** ve konuşma biçimi **samimi**. Gboard'dan bağımsız, özgün bir Android klavyesidir; Google veya DeepL'in resmî uygulaması değildir.
+Bağımsız Android IME; Gboard veya DeepL'in resmi ürünü değildir. v0.2.0 ile özgün açık/koyu arayüz, standart İngilizce QWERTY (10/9/7 harf), gerçek zamanlı çeviri ve yazma araçları eklendi.
 
-## İlk sürüm
+## Kullanım
 
-- Türkçe Q, sayılar, noktalama, büyük harf, silme ve boşluk.
-- Çeviri panelinde Türkçe → İspanyolca ve İspanyolca → Türkçe. Ters yönde İspanyolca harf düzeni ve sembol ekranında aksanlı harfler bulunur.
-- Konuşan kişi / muhatap cinsiyeti: erkek, kadın veya belirtme. Seçimler cihazda kalıcıdır.
-- DeepL API'ye cinsiyet bağlamı, isteğe bağlı doğrudan özel talimatlar ve resmiyet tercihi.
-- Varsayılan: metni yaz, Çevir'e bas, sonucu kontrol et, Ekle'ye bas. Mesaj kendiliğinden gönderilmez.
-- Ayarlardan etkinleştirilen 1,2 saniye gecikmeli otomatik önizleme (her ara istek kotayı tüketebilir).
-- Şifre alanlarında, özel öğrenmesiz alanlarda ve metin dışı alanlarda çeviri kapalıdır.
-- API anahtarı Android Keystore AES/GCM ile şifrelenir ve yerel olarak saklanır. Düz metin anahtarı veya çeviri geçmişi kaydedilmez.
-- DeepL Free anahtarları (:fx son eki) için api-free.deepl.com, diğer anahtarlar için api.deepl.com. HTTPS dışına veya başka alan adlarına gönderim yapılmaz.
+1. APK'yı yükle, LingoKeys'i etkinleştir ve klavye olarak seç.
+2. Ayarlardan kişisel DeepL API anahtarını gir, kaydet. API anahtarı depoya veya uygulama paketine gömülmez.
+3. Mesaj yazarken klavye üzerindeki **DeepL** düğmesine dokun. Varsayılan çeviri yönü TR → ES, konuşmacı erkek, muhatap kadın, samimi dil.
+4. Türkçe yaz. Yaklaşık 500 ms'lik duraklamadan sonra DeepL'e çeviri isteği gönderilir; başarılı cevap mesaj alanına eklenir. Yeni cevap yalnızca bu oturumun daha önce eklediği çevirinin yerine yazılır. API gecikmesi bağlantıya göre değişebilir.
+5. Bitti/✓, son çeviriyi tamamlar ve klavye alanını yeni mesaj için hazırlar. Mesaj kendiliğinden gönderilmez.
+6. Canlı çeviri ayarlardan kapatılabilir; bu durumda ↻ ile çevir, Ekle ile metni yerleştir.
 
-## 1. APK oluşturma
+Canlı çeviri ağ bağlantısı ve DeepL kotası kullanır. Her ara çeviri ayrı bir istek olabilir. İmleç başka konuma taşınırsa veya uygulama metni değiştirirse önceki metni değiştirmeyi bırakır. Şifre, kişiselleştirme kapalı alanlar ve metin dışı alanlarda canlı çeviri ve öneriler kapalıdır. Metin geçmişi tutulmaz; API anahtarı Android Keystore'da AES/GCM ile korunur.
 
-**Android SDK bu kodun hazırlandığı ortamda bulunmadığından APK derlenmedi.** Kaynak kodun Android cihazda çalışması veya gerçek DeepL çağrısı henüz test edilmedi.
+## Yazma deneyimi
 
-### Android Studio (Windows/macOS/Linux)
+- İngilizce QWERTY harf düzeni, isteğe bağlı sayı satırı ve iki sembol sayfası.
+- Uzun basma ile Türkçe / İspanyolca harfler ve ek işaretler.
+- Açık/koyu tema, titreşim, tuş sesi, harf önizlemesi.
+- Shift, çift dokunmayla Caps Lock, otomatik büyük harf, çift boşlukla nokta.
+- Basılı tutarak hızlı silme; boşluk tuşu üzerinde sürükleyerek imleç hareketi.
+- Yerel TR/EN/ES ön ek ve aksan önerileri, tercihe bağlı basit yazım düzeltme.
+- Deneysel sözlük tabanlı kaydırma ile kelime yazma; kapsam sınırlıdır.
+- Emoji paneli, kullanıcı isteğiyle panodan yapıştırma, klavye değiştirme ve ayarlar.
 
-1. ZIP'i çıkar.
-2. Android Studio kur. Android SDK Manager'da Android 15 (API 35) platformunu ve Build Tools 35.0.0 paketini kur.
-3. Android Studio'da **Open** ile `LingoKeys` klasörünü aç.
-4. Gradle JVM olarak JDK 17 seç; Gradle sürümü 8.9, Android Gradle Plugin 8.7.3. İlk bağımlılık senkronizasyonu için internete ihtiyaç vardır.
-5. Android Studio Gradle wrapper oluşturmayı teklif ederse 8.9'u seç. Bu kaynak pakete wrapper JAR dosyası dahil edilmemiştir. Alternatif olarak yerel Gradle 8.9 ile proje dizininde `gradle wrapper --gradle-version 8.9` komutunu çalıştır.
-6. **Build → Generate App Bundles or APKs → Generate APKs** ya da terminalden `gradle :app:assembleDebug` çalıştır.
-7. APK yolu: `app/build/outputs/apk/debug/app-debug.apk`.
+Öneri/gesture motoru küçük yerel bir sözlüğe dayanır; Gboard'un geniş sözlüğü, özel algoritmaları ve tam özellik seti değildir. Dikte, tam emoji/sticker arşivi ve cihazlar arası öğrenme henüz yoktur. Cinsiyet uyumu DeepL yanıtına bağlıdır.
 
-### Bilgisayarsız derleme (GitHub Actions)
+## Derleme ve doğrulama
 
-Bu proje `.github/workflows/android.yml` içerir. Yeni bir **özel** GitHub deposuna *LingoKeys klasörünün içeriğini* yükle (workflow dahil). GitHub Actions etkinse workflow derlemeyi çalıştırır. Actions → Android debug APK → başarılı çalışma → Artifacts → LingoKeys-debug. ZIP'i indirip içindeki APK'yı telefonuna kur. Bu workflow bu ortamda çalıştırılmadı.
+Android Studio: JDK 17, Android SDK 35, Gradle 8.9. `gradle :app:assembleDebug`.
+GitHub Actions: Android debug APK workflow; yerel mantık kontrolleri, APK derlemesi, imza doğrulaması, paket bilgileri, SHA-256. Çıktı `app/build/outputs/apk/debug/app-debug.apk`.
 
-## 2. Telefon kurulumu
+```sh
+javac -d /tmp/lingokeys-check app/src/main/java/com/lingokeys/keyboard/KeyboardLogic.java tools/KeyboardLogicCheck.java
+java -cp /tmp/lingokeys-check com.lingokeys.keyboard.KeyboardLogicCheck
+```
 
-1. APK'yı kur ve LingoKeys uygulamasını aç. Kendi derlediğin debug APK'yı kurabilmek için Android'in ilgili dosya yöneticisine geçici yükleme izni gerekebilir.
-2. **Android klavye ayarlarını aç** → LingoKeys'i etkinleştir.
-3. **LingoKeys klavyesini seç** → LingoKeys.
-4. DeepL'den API erişimi edin: https://www.deepl.com/pro-api
-5. API anahtarını LingoKeys ayarlarına gir. Anahtarı bir sohbete veya herkese açık depoya yapıştırma.
-6. **Ayarları kaydet**. İstersen **Bağlantıyı test et** ile örnek “Merhaba” metnini gönder.
-7. WhatsApp'ta yazma alanını aç. Klavyede **Çeviri** → Türkçe yaz → **Çevir** → **Ekle**.
-8. API planı özel talimatları reddederse, LingoKeys ayarlarında **DeepL özel talimatları** seçeneğini kapatıp yeniden dene. Cinsiyet bağlamı yine gönderilir.
+**Test imzası:** GitHub-hosted geçici debug imzası ilk sürümle farklı olabilir. Android güncellemeyi imza uyuşmazlığıyla reddederse v0.1.0'ı kaldırıp v0.2.0'ı kur; API anahtarı ve ayarlar yeniden girilir. Kişisel üretim imzası sonraki sürümler için ayrıca kurulmalıdır; anahtarlar herkese açık depoya konulmamalıdır.
 
-API erişimi DeepL'in kendi planına tabidir; uygulama içine ortak bir anahtar eklenmedi. Çeviri ve test istekleri DeepL kotasını tüketir. Mevcut bir DeepL normal uygulama aboneliği API anahtarını otomatik olarak sağlamayabilir.
-
-## 3. Test senaryoları
-
-Gerçek cihaz ve geçerli API anahtarı olduğunda aşağıdaki kontroller yapılmalıdır:
-
-| Türkçe | Beklenen örnek (erkek → kadın) |
-|---|---|
-| Yorgunum. | Estoy cansado. |
-| Çok güzelsin. | Eres muy guapa. |
-| Tanıştığıma memnun oldum. | Encantado de conocerte. |
-| Yorgun musun? | ¿Estás cansada? |
-| Çok mutluyum, sen nasılsın? | Estoy muy contento, ¿cómo estás? |
-
-Bunlar **hedef çeviri örnekleri**, API'den elde edilmiş sonuçlar değildir. Ben/karşıdaki kişi tercihlerinin değiştirilmesi, ters yön, uzun metin, çevrimdışı hata, geçersiz anahtar ve özel talimatın kapatılması ayrıca denenmeli. Çeviri yaparken başka bir uygulamanın metin alanına geçildiğinde eski çeviri yerleştirilmemeli. Şifre alanlarında Çeviri düğmesi kullanılamamalı.
-
-## 4. Henüz olmayan özellikler
-
-Klavye ilk MVP sürümüdür. Gboard seviyesinde otomatik düzeltme, kelime tahmini, kaydırarak yazma, emoji paneli, gelişmiş imleç düzenleme, titreşim ve çoklu dil sözlükleri yoktur. DeepL'in cinsiyet uyumu yüzde yüz garanti edilemez; önizlemeyi kontrol etmek gerekir. Diğer çeviri motorları henüz eklenmedi. Kaynak kod için Android Studio derleme ve cihaz testi ilk sonraki adımdır.
-
-## Teknik kaynaklar
-
-- Android IME: https://developer.android.com/develop/ui/views/touch-and-input/creating-input-method
-- DeepL çeviri API: https://developers.deepl.com/api-reference/translate/request-translation
-- Cinsiyet bağlamı: https://developers.deepl.com/docs/learning-how-tos/examples-and-guides/how-to-use-context-parameter
-- Özel talimatlar: https://developers.deepl.com/docs/customize/custom-instructions
+Gerçek telefonda test: normal yazma, basılı tutma, büyük harf, öneri, imleç kaydırma; ardından canlı çeviri panelinde Türkçe metni yazarken seçili mesaj alanının güncellenmesi, metnin iki kez eklenmemesi, uygulama/imleç değişince eski cevabın kullanılmaması, internet yokken metnin korunması ve karşılık beklenirken mesaj göndermeme. API anahtarı olan cihazda “Yorgunum” → “Estoy cansado”, “Çok güzelsin” → “Eres muy guapa” gibi örnekleri doğrula.
