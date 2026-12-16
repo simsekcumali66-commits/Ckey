@@ -29,6 +29,25 @@ public final class KeyboardLogicCheck {
         check(!KeyboardLogic.ownsSuffix("prefix Hola","Hola",false,11,4),"do not replace when cursor moved");
         check(KeyboardLogic.previousCodePoint("a😀",3)==1,"emoji deletion moves by code point");
         check(KeyboardLogic.nextCodePoint("a😀",1)==3,"emoji cursor moves by code point");
+        String[] base={"i","c","s","u","o","g"},alt={"ı","ç","ş","ü","ö","ğ"};
+        for(int i=0;i<base.length;i++)check(KeyboardLogic.holdCharacter(base[i],"TR").equals(alt[i]),"direct Turkish hold "+base[i]);
+        check(KeyboardLogic.holdCharacter("n","ES").equals("ñ"),"Spanish hold");
+        check(KeyboardLogic.holdCharacter("i","ES").equals("í"),"Spanish i hold");
+        float[] ten={1,1,1,1,1,1,1,1,1,1},nine={1,1,1,1,1,1,1,1,1};
+        float[] edges=KeyboardLogic.rowHitEdges(400,ten,false);
+        check(edges.length==11&&edges[0]==0&&edges[10]==400,"full width first row");
+        for(int i=1;i<edges.length;i++)check(edges[i]-edges[i-1]==40,"first row no dead gaps");
+        edges=KeyboardLogic.rowHitEdges(400,nine,true);
+        check(edges[0]==0&&edges[1]==60&&edges[8]==340&&edges[9]==400,"short row owns both side gutters");
+        KeyboardLogic.TapOrder<Integer> queue=new KeyboardLogic.TapOrder<>();
+        StringBuilder emitted=new StringBuilder();boolean[] ready={false,true};
+        queue.add(0);queue.add(1);queue.drain(i->ready[i],emitted::append);
+        check(emitted.length()==0,"overlapping thumbs wait for earlier down");
+        ready[0]=true;queue.drain(i->ready[i],emitted::append);
+        check(emitted.toString().equals("01"),"opposite lift order remains down order");
+        emitted.setLength(0);
+        for(int i=0;i<100;i++){queue.add(7);queue.drain(n->true,emitted::append);}
+        check(emitted.length()==100&&emitted.toString().chars().allMatch(c->c=='7'),"100 consecutive same-key taps not deduplicated");
         System.out.println("PASS: "+checks+" keyboard logic checks");
     }
 }

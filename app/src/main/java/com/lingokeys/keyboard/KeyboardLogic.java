@@ -82,6 +82,34 @@ final class KeyboardLogic {
         "askim","aşkım","hersey","her şey");
     private static final Map<String,String> EN_FIX=pairs("teh","the","adn","and","recieve","receive","youre","you're","dont","don't","im","I'm");
     private static Map<String,String> pairs(String... items){Map<String,String> map=new HashMap<>();for(int i=0;i<items.length;i+=2)map.put(items[i],items[i+1]);return map;}
+    /** Full-width cell edges, including the visual half-key gutters of short rows. */
+    static float[] rowHitEdges(float width,float[] weights,boolean centered){
+        float total=0;for(float weight:weights)total+=weight;
+        float unit=width/(total+(centered?1:0)),pos=centered?unit*.5f:0;
+        float[] edges=new float[weights.length+1];
+        for(int i=0;i<weights.length;i++){pos+=unit*weights[i];edges[i+1]=i==weights.length-1?width:pos;}
+        return edges;
+    }
+    /** Preserves press order even when two fingers lift in the opposite order. */
+    static final class TapOrder<T>{
+        private final java.util.ArrayDeque<T> queue=new java.util.ArrayDeque<>();
+        void add(T tap){queue.addLast(tap);}
+        void clear(){queue.clear();}
+        void drain(java.util.function.Predicate<T> ready,java.util.function.Consumer<T> emit){
+            while(!queue.isEmpty()&&ready.test(queue.peekFirst()))emit.accept(queue.removeFirst());
+        }
+    }
+    /** Direct hold accents. Turkish-oriented layout is the default, Spanish mode uses Spanish accents. */
+    static String holdCharacter(String key,String lang){
+        if("ES".equals(lang)){
+            switch(key){case "a":return "á";case "e":return "é";case "i":return "í";case "o":return "ó";case "u":return "ú";case "n":return "ñ";}
+        }
+        switch(key){
+            case "i":return "ı";case "c":return "ç";case "s":return "ş";case "u":return "ü";case "o":return "ö";case "g":return "ğ";
+            case "q":return "1";case "w":return "2";case "e":return "3";case "r":return "4";case "t":return "5";case "y":return "6";case "p":return "0";case "n":return "ñ";case "a":return "á";
+            default:return "";
+        }
+    }
     static String[] alternatives(String lower){String x=ALTS.get(lower);return x==null?new String[0]:x.split(" ");}
     static String fold(String text){
         return Normalizer.normalize(text.toLowerCase(Locale.ROOT).replace('ı','i'),Normalizer.Form.NFD)

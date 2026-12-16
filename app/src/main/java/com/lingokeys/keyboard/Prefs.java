@@ -29,7 +29,7 @@ final class Prefs {
     boolean doubleSpace(){ return prefs.getBoolean("double_space",true); }
     boolean numberRow(){ return prefs.getBoolean("number_row",false); }
     boolean dark(){ return prefs.getBoolean("dark_keyboard",false); }
-    boolean glide(){return prefs.getBoolean("glide",true);}
+    boolean glide(){return prefs.getBoolean("glide_v3",false);}
     boolean autoCorrect(){ return prefs.getBoolean("auto_correct",false); }
     String typingLanguage(){return prefs.getString("typing_language","TR");}
     void typingLanguage(String value){prefs.edit().putString("typing_language",value).apply();}
@@ -37,7 +37,7 @@ final class Prefs {
             boolean doubleSpace,boolean numberRow,boolean dark,boolean autoCorrect,boolean glide){
         prefs.edit().putBoolean("vibration",vibration).putBoolean("key_sound",sound).putBoolean("key_previews",previews)
             .putBoolean("suggestions",suggestions).putBoolean("auto_caps",autoCaps).putBoolean("double_space",doubleSpace)
-            .putBoolean("number_row",numberRow).putBoolean("dark_keyboard",dark).putBoolean("auto_correct",autoCorrect).putBoolean("glide",glide).apply();
+            .putBoolean("number_row",numberRow).putBoolean("dark_keyboard",dark).putBoolean("auto_correct",autoCorrect).putBoolean("glide_v3",glide).apply();
     }
     boolean instructions(){ return prefs.getBoolean("instructions",true); }
     void speaker(String value){ prefs.edit().putString("speaker",value).apply(); }

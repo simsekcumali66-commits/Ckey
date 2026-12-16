@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.media.AudioManager;
 import android.os.Handler;
@@ -20,18 +19,15 @@ import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.LinearLayout;
-import android.widget.PopupWindow;
 import android.widget.TextView;
 
 import java.util.List;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,10 +51,17 @@ public class LingoKeyboardService extends InputMethodService {
     private String result="",lastApplied="",translatedDraft="",notice="";
     private LinearLayout root,keyArea,panelArea,toolbar,suggestionsArea;
     private TextView sourceView,statusView,insertButton,translateButton,directionButton,panelButton,langButton;
-    private PopupWindow preview,alternatives;
+    private FastKeyboardView fastKeyboard;
+    private final TextView[] suggestionCells=new TextView[3];
+    private final String[] suggestionValues={"","",""};
+    private final StringBuilder normalBefore=new StringBuilder();
+    private final ArrayDeque<Integer> normalOwnCursors=new ArrayDeque<>();
+    private boolean normalKnown=false;
+    private int normalCaret=-1;
+    private long lastTypedAt=0;
+    private final Runnable suggestionTask=this::updateSuggestions;
+    private final Runnable contextTask=this::syncNormalContext;
     private final Runnable autoTranslate=()->{if(shown&&panel&&!protectedField&&prefs.live()&&!liveBlocked&&draft.length()>0)requestTranslation(false);};
-    private final ArrayList<TouchKey> touchKeys=new ArrayList<>();
-    private static final class TouchKey {final View view;final String letter;TouchKey(View view,String letter){this.view=view;this.letter=letter;}}
     private int background,keyColor,controlColor,ink,muted,accent,accentInk,surface;
     private void palette(){
         boolean dark=prefs.dark();
@@ -70,14 +73,20 @@ public class LingoKeyboardService extends InputMethodService {
     @Override public void onCreate(){super.onCreate();prefs=new Prefs(this);}
     @Override public boolean onEvaluateFullscreenMode(){return false;}
     @Override public View onCreateInputView(){
-        palette();
+        cancelTouches();fastKeyboard=null;palette();
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(background);
         root.setPadding(dp(3),dp(3),dp(3),dp(5));
         toolbar=new LinearLayout(this);toolbar.setOrientation(LinearLayout.HORIZONTAL);root.addView(toolbar);
         panelArea=new LinearLayout(this);panelArea.setOrientation(LinearLayout.VERTICAL);
         root.addView(panelArea,new LinearLayout.LayoutParams(-1,-2));
         suggestionsArea=new LinearLayout(this);suggestionsArea.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(suggestionsArea,new LinearLayout.LayoutParams(-1,-2));
+        root.addView(suggestionsArea,new LinearLayout.LayoutParams(-1,dp(36)));
+        for(int i=0;i<3;i++){
+            final int index=i;TextView t=Ui.label(this,"",14,ink);t.setGravity(Gravity.CENTER);t.setMaxLines(1);t.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(36),1f);
+            t.setPadding(dp(4),0,dp(4),0);suggestionsArea.addView(t,lp);suggestionCells[i]=t;
+            t.setOnClickListener(v->{String suggestion=suggestionValues[index];if(!suggestion.isEmpty())chooseSuggestion(suggestion);});
+        }
         keyArea=new LinearLayout(this);keyArea.setOrientation(LinearLayout.VERTICAL);
         root.addView(keyArea,new LinearLayout.LayoutParams(-1,-2));
         refresh();return root;
@@ -87,18 +96,19 @@ public class LingoKeyboardService extends InputMethodService {
         selectionStart=info==null?-1:info.initialSelStart;selectionEnd=info==null?-1:info.initialSelEnd;
         int cls=info==null?0:info.inputType&InputType.TYPE_MASK_CLASS;
         symbols=(cls==InputType.TYPE_CLASS_NUMBER||cls==InputType.TYPE_CLASS_PHONE)?1:0;
-        emoji=false;shift=false;caps=false;
+        emoji=false;shift=false;caps=false;resetNormalContext(info);
     }
     @Override public void onStartInputView(EditorInfo info,boolean restarting){
         super.onStartInputView(info,restarting);shown=true;protectedField=isProtected(info);
         if(protectedField)resetSession();
+        if(!protectedField&&!normalKnown)scheduleContextSync();
         autoShift();refresh();
     }
     @Override public void onFinishInputView(boolean finishing){
-        shown=false;dismissPopups();resetSession();super.onFinishInputView(finishing);
+        shown=false;cancelTouches();clearNormalContext();resetSession();super.onFinishInputView(finishing);
     }
-    @Override public void onFinishInput(){shown=false;dismissPopups();resetSession();super.onFinishInput();}
-    @Override public void onDestroy(){shown=false;dismissPopups();resetSession();executor.shutdownNow();super.onDestroy();}
+    @Override public void onFinishInput(){shown=false;cancelTouches();clearNormalContext();resetSession();super.onFinishInput();}
+    @Override public void onDestroy(){shown=false;cancelTouches();clearNormalContext();resetSession();executor.shutdownNow();super.onDestroy();}
     @Override public void onUpdateSelection(int oldStart,int oldEnd,int newStart,int newEnd,int candidatesStart,int candidatesEnd){
         super.onUpdateSelection(oldStart,oldEnd,newStart,newEnd,candidatesStart,candidatesEnd);
         selectionStart=newStart;selectionEnd=newEnd;
@@ -114,8 +124,16 @@ public class LingoKeyboardService extends InputMethodService {
                 }
             }
         }
-        if(!panel&&!caps&&prefs.autoCaps()){
-            boolean old=shift;autoShift();if(old!=shift&&keyArea!=null)buildKeys();
+        if(!panel&&!protectedField){
+            boolean own=newStart==newEnd&&(normalCaret==newEnd||normalOwnCursors.contains(newEnd));
+            if(own){
+                while(!normalOwnCursors.isEmpty()){int p=normalOwnCursors.removeFirst();if(p==newEnd)break;}
+            }else{
+                // External selection/cursor changes invalidate only the local context. Resync
+                // after typing idles; never do a binder text query for every typed character.
+                normalBefore.setLength(0);normalOwnCursors.clear();normalCaret=newEnd;normalKnown=false;
+                scheduleContextSync();
+            }
         }
         renderSuggestions();
     }
@@ -141,15 +159,15 @@ public class LingoKeyboardService extends InputMethodService {
         button(toolbar,"⚙",.65f,37,surface,ink,()->openSettings()).setContentDescription("Ayarlar");
     }
     private void cycleLanguage(){
-        if(panel){reverse=!reverse;resetTranslationDraft(false);anchor=selectionEnd;expectedCursor=selectionEnd;buildPanel();buildToolbar();renderSuggestions();return;}
+        if(panel){reverse=!reverse;resetTranslationDraft(false);anchor=selectionEnd;expectedCursor=selectionEnd;buildPanel();buildToolbar();buildKeys();renderSuggestions();return;}
         String old=prefs.typingLanguage();prefs.typingLanguage("TR".equals(old)?"EN":"EN".equals(old)?"ES":"TR");
         buildToolbar();buildKeys();renderSuggestions();
     }
     private void togglePanel(){
         if(protectedField)return;
-        if(panel){resetSession();notice="";autoShift();}
+        if(panel){resetSession();notice="";normalBefore.setLength(0);normalOwnCursors.clear();normalKnown=false;normalCaret=selectionEnd;scheduleContextSync();autoShift();}
         else{
-            panel=true;emoji=false;symbols=0;anchor=selectionEnd;expectedCursor=selectionEnd;liveBlocked=false;
+            panel=true;handler.removeCallbacks(contextTask);emoji=false;symbols=0;anchor=selectionEnd;expectedCursor=selectionEnd;liveBlocked=false;
             notice=prefs.live()?"Canlı çeviri açık":"Elle çeviri";autoShift();
         }
         refresh();
@@ -171,9 +189,9 @@ public class LingoKeyboardService extends InputMethodService {
         speaker.setEnabled(!reverse);recipient.setEnabled(!reverse);
         speaker.setAlpha(reverse?.45f:1f);recipient.setAlpha(reverse?.45f:1f);
         button(options,"×",.5f,32,surface,ink,()->clearCurrent()).setContentDescription("Çeviri taslağını temizle");
-        sourceView=Ui.label(this,"",18,ink);sourceView.setMaxLines(2);sourceView.setEllipsize(TextUtils.TruncateAt.START);
+        sourceView=Ui.label(this,"",18,ink);sourceView.setLines(2);sourceView.setMinLines(2);sourceView.setMaxLines(2);sourceView.setEllipsize(TextUtils.TruncateAt.START);
         sourceView.setPadding(dp(9),dp(8),dp(9),dp(8));sourceView.setBackground(Ui.bg(this,keyColor,10));
-        sourceView.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);panelArea.addView(sourceView,new LinearLayout.LayoutParams(-1,-2));
+        sourceView.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);panelArea.addView(sourceView,new LinearLayout.LayoutParams(-1,dp(64)));
         LinearLayout actions=new LinearLayout(this);panelArea.addView(actions);
         statusView=Ui.label(this,"",11,muted);statusView.setGravity(Gravity.CENTER_VERTICAL);statusView.setMaxLines(2);
         actions.addView(statusView,new LinearLayout.LayoutParams(0,dp(35),4.2f));
@@ -200,26 +218,30 @@ public class LingoKeyboardService extends InputMethodService {
     }
     private String typingLang(){return panel?(reverse?"ES":"TR"):prefs.typingLanguage();}
     private void renderSuggestions(){
-        if(suggestionsArea==null)return;suggestionsArea.removeAllViews();
-        suggestionsArea.setVisibility(prefs.suggestions()&&!protectedField&&!emoji&&symbols==0?View.VISIBLE:View.GONE);
-        if(suggestionsArea.getVisibility()!=View.VISIBLE)return;
+        if(suggestionsArea==null)return;
+        handler.removeCallbacks(suggestionTask);
+        // Coalesce bursts of touch events. The three slots and their height never change.
+        handler.postDelayed(suggestionTask,65);
+    }
+    private void updateSuggestions(){
+        if(suggestionsArea==null)return;
+        boolean visible=prefs.suggestions()&&!protectedField&&!emoji&&symbols==0;
+        suggestionsArea.setVisibility(visible?View.VISIBLE:View.GONE);
+        if(!visible)return;
         String word=currentWord();
         List<String> items=KeyboardLogic.suggestions(word,typingLang());
-        if(items.isEmpty()){
-            TextView prompt=Ui.label(this,panel?(reverse?"Español → Türkçe":"Türkçe → Español"):"QWERTY · "+typingLang(),12,muted);
-            prompt.setGravity(Gravity.CENTER);suggestionsArea.addView(prompt,new LinearLayout.LayoutParams(-1,dp(30)));return;
-        }
         for(int i=0;i<3;i++){
-            String suggestion=i<items.size()?items.get(i):"";
-            TextView t=button(suggestionsArea,suggestion,1f,32,surface,ink,()->{if(!suggestion.isEmpty())chooseSuggestion(suggestion);});
-            if(suggestion.isEmpty())t.setEnabled(false);
+            String value=i<items.size()?items.get(i):"";
+            suggestionValues[i]=value;String label=value;
+            if(items.isEmpty()&&i==1)label=panel?(reverse?"ES → TR":"TR → ES"):"QWERTY · "+typingLang();
+            TextView t=suggestionCells[i];
+            if(t!=null){if(!label.contentEquals(t.getText()))t.setText(label);t.setTextColor(value.isEmpty()?muted:ink);t.setEnabled(!value.isEmpty());}
         }
     }
     private String currentWord(){
         if(protectedField)return "";
         if(panel)return KeyboardLogic.wordBefore(draft.toString(),draftCursor);
-        InputConnection ic=getCurrentInputConnection();if(ic==null)return "";
-        CharSequence before=ic.getTextBeforeCursor(48,0);return before==null?"":KeyboardLogic.wordBefore(before.toString(),before.length());
+        return KeyboardLogic.wordBefore(normalBefore.toString(),normalBefore.length());
     }
     private void chooseSuggestion(String suggestion){
         String word=currentWord();if(word.isEmpty())return;
@@ -229,156 +251,105 @@ public class LingoKeyboardService extends InputMethodService {
             InputConnection ic=getCurrentInputConnection();if(ic==null)return;
             CharSequence before=ic.getTextBeforeCursor(word.length(),0);
             if(before==null||!before.toString().equals(word)||hasSelection(ic))return;
-            ic.beginBatchEdit();try{if(ic.deleteSurroundingText(word.length(),0))ic.commitText(suggestion+" ",1);}finally{ic.endBatchEdit();}
+            ic.beginBatchEdit();try{if(ic.deleteSurroundingText(word.length(),0)&&ic.commitText(suggestion+" ",1))recordNormalReplace(word.length(),suggestion+" ");}finally{ic.endBatchEdit();}
         }
         shift=false;renderSuggestions();buildKeys();
     }
     private void buildKeys(){
-        if(keyArea==null)return;keyArea.removeAllViews();touchKeys.clear();
-        String[][] chars=emoji?KeyboardLogic.EMOJI:symbols==1?KeyboardLogic.SYMBOLS:symbols==2?KeyboardLogic.SYMBOLS_MORE:KeyboardLogic.QWERTY;
-        if(!emoji&&symbols==0&&prefs.numberRow()){
-            LinearLayout numbers=new LinearLayout(this);keyArea.addView(numbers);
-            for(String digit:KeyboardLogic.SYMBOLS[0])key(numbers,digit,digit,1f,dp(32),false);
+        if(keyArea==null)return;
+        if(fastKeyboard==null){
+            fastKeyboard=new FastKeyboardView(this,new FastKeyboardView.Listener(){
+                @Override public void feedback(){keyFeedback();}
+                @Override public void key(String value){handleKey(value,false);}
+                @Override public void held(String value){handleKey(value,true);}
+                @Override public void glide(String path,String fallback){
+                    String word=KeyboardLogic.swipeCandidate(path,typingLang());
+                    if(word.isEmpty()){handleKey(fallback,false);return;}
+                    if(caps)word=word.toUpperCase(Locale.ENGLISH);
+                    else if(shift)word=word.substring(0,1).toUpperCase(Locale.ENGLISH)+word.substring(1);
+                    type(word+" ");
+                }
+                @Override public void moveCursor(int steps){LingoKeyboardService.this.moveCursor(steps);}
+            });
+            keyArea.addView(fastKeyboard,new LinearLayout.LayoutParams(-1,-2));
         }
-        for(int i=0;i<chars.length;i++){
-            LinearLayout row=new LinearLayout(this);keyArea.addView(row);
-            if(i==1){spacer(row,.5f);}
-            if(i==2){
-                TextView sh=button(row,emoji?"ABC":symbols>0?(symbols==1?"=\\<":"?123"):(caps?"⇪":"⇧"),1.5f,keyHeight(),
-                    !emoji&&symbols==0&&(shift||caps)?accent:controlColor,!emoji&&symbols==0&&(shift||caps)?accentInk:ink,()->shiftKey());
-                sh.setContentDescription("Büyük harf veya sembol sayfası");
-                if(!emoji&&symbols==0)sh.setOnLongClickListener(v->{caps=true;shift=true;buildKeys();return true;});
-            }
-            for(String lower:chars[i]){
-                String display=!emoji&&symbols==0&&(shift||caps)?lower.toUpperCase(Locale.ENGLISH):lower;
-                key(row,lower,display,1f,dp(keyHeight()),!emoji&&symbols==0);
-            }
-            if(i==1)spacer(row,.5f);
-            if(i==2){
-                TextView del=button(row,"⌫",1.5f,keyHeight(),controlColor,ink,()->backspace());
-                del.setContentDescription("Sil");installRepeatBackspace(del);
-            }
-        }
-        LinearLayout bottom=new LinearLayout(this);keyArea.addView(bottom);
-        button(bottom,emoji||symbols>0?"ABC":"?123",1.5f,keyHeight(),controlColor,ink,()->{
-            if(emoji||symbols>0){emoji=false;symbols=0;}else symbols=1;
-            buildKeys();renderSuggestions();
-        });
-        key(bottom,",",",",.85f,dp(keyHeight()),true);
-        TextView space=button(bottom,panel?(reverse?"Español":"Türkçe"):typingLang()+" · English QWERTY",5f,keyHeight(),keyColor,ink,()->space());
-        space.setContentDescription("Boşluk, kaydırarak imleci taşı");space.setTextSize(13);installSpaceGesture(space);
-        key(bottom,".",".",.85f,dp(keyHeight()),true);
-        button(bottom,panel?"✓":"↵",1.5f,keyHeight(),accent,accentInk,()->enter()).setContentDescription(panel?"Çeviriyi tamamla":"Enter");
+        fastKeyboard.configure(emoji?3:symbols,shift,caps,prefs.numberRow(),keyHeight()+4,typingLang(),
+            prefs.previews(),prefs.glide(),protectedField,panel,background,keyColor,controlColor,ink,muted,accent,accentInk);
+        // Suggestions remain a stable 36dp even when the word is empty.
+        updateSuggestionsVisibility();
     }
-    private void spacer(LinearLayout row,float weight){View v=new View(this);row.addView(v,new LinearLayout.LayoutParams(0,1,weight));}
+    private void updateSuggestionsVisibility(){
+        if(suggestionsArea!=null)suggestionsArea.setVisibility(prefs.suggestions()&&!protectedField&&!emoji&&symbols==0?View.VISIBLE:View.GONE);
+    }
+    private void handleKey(String value,boolean held){
+        if(!shown||value==null||value.isEmpty())return;
+        switch(value){
+            case FastKeyboardView.SHIFT:
+                if(held&&symbols==0&&!emoji){caps=true;shift=true;buildKeys();}else shiftKey();
+                return;
+            case FastKeyboardView.DELETE:backspace();return;
+            case FastKeyboardView.SPACE:space();return;
+            case FastKeyboardView.ENTER:enter();return;
+            case FastKeyboardView.MODE:
+                if(emoji||symbols>0){emoji=false;symbols=0;}else symbols=1;buildKeys();renderSuggestions();return;
+            default:
+                String text=value;
+                if(!emoji&&symbols==0&&(shift||caps))text=value.toUpperCase(held&&"TR".equals(typingLang())?new Locale("tr","TR"):Locale.ENGLISH);
+                type(text);
+        }
+    }
     private TextView button(LinearLayout row,String label,float weight,int height,int color,int fg,Runnable call){
         TextView t=Ui.button(this,label,height<=38?13:21,color,fg);
         t.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(height),weight);lp.setMargins(dp(1.5f),dp(2),dp(1.5f),dp(2));row.addView(t,lp);
-        t.setOnClickListener(v->{feedback(t);call.run();});return t;
+        t.setOnClickListener(v->{keyFeedback();call.run();});return t;
     }
-    private void key(LinearLayout row,String lower,String display,float weight,int heightPx,boolean alt){
-        TextView t=Ui.button(this,display,emoji?22:23,keyColor,ink);t.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,heightPx,weight);
-        lp.setMargins(dp(1.5f),dp(2),dp(1.5f),dp(2));row.addView(t,lp);
-        t.setOnClickListener(v->type(display));
-        String[] variants=alt?KeyboardLogic.alternatives(lower):new String[0];
-        boolean glideKey=!protectedField&&!emoji&&symbols==0&&lower.matches("[a-z]")&&prefs.glide();
-        if(glideKey)touchKeys.add(new TouchKey(t,lower));
-        t.setOnTouchListener(new View.OnTouchListener(){
-            float downX,downY;boolean held,moved;StringBuilder path=new StringBuilder();
-            final Runnable longPress=()->{if(variants.length>0&&!moved){held=true;dismissPreview();showAlternatives(t,variants);}};
-            @Override public boolean onTouch(View v,MotionEvent e){
-                switch(e.getActionMasked()){
-                    case MotionEvent.ACTION_DOWN:
-                        downX=e.getX();downY=e.getY();held=false;moved=false;path.setLength(0);if(glideKey)path.append(lower);feedback(t);t.setPressed(true);
-                        if(prefs.previews()&&!protectedField&&!emoji)showPreview(t,display);
-                        if(variants.length>0)handler.postDelayed(longPress,ViewConfiguration.getLongPressTimeout());
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        if(Math.abs(e.getX()-downX)>dp(18)||Math.abs(e.getY()-downY)>dp(18)){moved=true;handler.removeCallbacks(longPress);dismissPreview();}
-                        if(glideKey&&moved&&!held&&path.length()<40){
-                            String crossed=letterAt(e.getRawX(),e.getRawY());
-                            if(!crossed.isEmpty()&&(path.length()==0||path.charAt(path.length()-1)!=crossed.charAt(0)))path.append(crossed);
-                        }
-                        return true;
-                    case MotionEvent.ACTION_UP:
-                        handler.removeCallbacks(longPress);dismissPreview();t.setPressed(false);
-                        if(!held&&glideKey&&moved&&path.length()>=3){
-                            String crossed=letterAt(e.getRawX(),e.getRawY());if(!crossed.isEmpty()&&path.charAt(path.length()-1)!=crossed.charAt(0))path.append(crossed);
-                            String guessed=KeyboardLogic.swipeCandidate(path.toString(),typingLang());
-                            if(!guessed.isEmpty()){if(caps)guessed=guessed.toUpperCase(Locale.ENGLISH);else if(shift)guessed=guessed.substring(0,1).toUpperCase(Locale.ENGLISH)+guessed.substring(1);type(guessed+" ");}
-                            else if(panel){notice="Kaydırılan kelime bulunamadı.";renderPanel();}
-                            return true;
-                        }
-                        if(!held&&e.getX()>-dp(14)&&e.getX()<t.getWidth()+dp(14)&&e.getY()>-dp(16)&&e.getY()<t.getHeight()+dp(16))t.performClick();
-                        return true;
-                    case MotionEvent.ACTION_CANCEL: handler.removeCallbacks(longPress);dismissPreview();t.setPressed(false);return true;
-                    default:return true;
-                }
-            }
-        });
-    }
-    private String letterAt(float x,float y){
-        int[] location=new int[2];for(TouchKey key:touchKeys){key.view.getLocationOnScreen(location);
-            if(x>=location[0]&&x<location[0]+key.view.getWidth()&&y>=location[1]&&y<location[1]+key.view.getHeight())return key.letter;
-        }return "";
-    }
-    private void feedback(View view){
-        if(prefs.vibration())view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+    private void keyFeedback(){
+        View v=fastKeyboard!=null?fastKeyboard:root;
+        if(v!=null&&prefs.vibration())v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
         if(prefs.sound()){AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);if(audio!=null)audio.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD,.35f);}
     }
-    private void showPreview(View key,String text){
-        dismissPreview();if(!shown||key.getWindowToken()==null)return;
-        TextView glyph=Ui.button(this,text,32,accent,accentInk);glyph.setClickable(false);
-        preview=new PopupWindow(glyph,Math.max(dp(48),key.getWidth()),dp(58),false);
-        preview.setTouchable(false);preview.setClippingEnabled(true);preview.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));preview.setElevation(dp(5));
-        try{preview.showAsDropDown(key,(key.getWidth()-preview.getWidth())/2,-key.getHeight()-dp(53));}catch(Exception ignored){dismissPreview();}
+    private void cancelTouches(){if(fastKeyboard!=null)fastKeyboard.cancelAllTouches();}
+    private void clearNormalContext(){
+        handler.removeCallbacks(contextTask);handler.removeCallbacks(suggestionTask);
+        normalBefore.setLength(0);normalOwnCursors.clear();normalCaret=-1;normalKnown=false;
     }
-    private void showAlternatives(View key,String[] variants){
-        dismissAlternatives();LinearLayout choices=new LinearLayout(this);choices.setOrientation(LinearLayout.HORIZONTAL);choices.setBackground(Ui.bg(this,surface,12));choices.setPadding(dp(3),dp(4),dp(3),dp(4));
-        int width=Math.min(getResources().getDisplayMetrics().widthPixels-dp(8),dp(40)*variants.length+dp(6));
-        for(String item:variants){
-            String value=(caps||shift)&&item.codePointCount(0,item.length())==1?item.toUpperCase(Locale.ENGLISH):item;
-            button(choices,value,1f,45,keyColor,ink,()->{dismissAlternatives();type(value);});
+    private void resetNormalContext(EditorInfo info){
+        clearNormalContext();normalCaret=info==null?-1:info.initialSelEnd;
+        if(protectedField||info==null)return;
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            CharSequence before=info.getInitialTextBeforeCursor(192,0);
+            if(before!=null){normalBefore.append(before);normalKnown=true;}
         }
-        alternatives=new PopupWindow(choices,width,dp(56),false);alternatives.setTouchable(true);alternatives.setOutsideTouchable(true);
-        alternatives.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);alternatives.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));alternatives.setElevation(dp(8));
-        try{alternatives.showAsDropDown(key,(key.getWidth()-width)/2,-key.getHeight()-dp(52));}catch(Exception ignored){dismissAlternatives();}
+        if(!normalKnown)scheduleContextSync();
     }
-    private void dismissPreview(){if(preview!=null){preview.dismiss();preview=null;}}
-    private void dismissAlternatives(){if(alternatives!=null){alternatives.dismiss();alternatives=null;}}
-    private void dismissPopups(){dismissPreview();dismissAlternatives();}
-    private void installRepeatBackspace(TextView del){
-        del.setOnTouchListener(new View.OnTouchListener(){
-            boolean repeated,down;
-            final Runnable repeat=new Runnable(){public void run(){if(!down||!shown)return;repeated=true;backspace();handler.postDelayed(this,55);}};
-            public boolean onTouch(View v,MotionEvent e){
-                switch(e.getActionMasked()){
-                    case MotionEvent.ACTION_DOWN:down=true;repeated=false;del.setPressed(true);feedback(del);handler.postDelayed(repeat,350);return true;
-                    case MotionEvent.ACTION_UP:down=false;handler.removeCallbacks(repeat);del.setPressed(false);if(!repeated)backspace();return true;
-                    case MotionEvent.ACTION_CANCEL:down=false;handler.removeCallbacks(repeat);del.setPressed(false);return true;
-                    default:return true;
-                }
-            }
-        });
+    private void scheduleContextSync(){handler.removeCallbacks(contextTask);handler.postDelayed(contextTask,150);}
+    private void syncNormalContext(){
+        if(!shown||panel||protectedField)return;
+        if(SystemClock.uptimeMillis()-lastTypedAt<150){scheduleContextSync();return;}
+        InputConnection ic=getCurrentInputConnection();if(ic==null)return;
+        CharSequence before=ic.getTextBeforeCursor(192,0);
+        if(before!=null){normalBefore.setLength(0);normalBefore.append(before);normalKnown=true;normalCaret=selectionEnd;normalOwnCursors.clear();}
+        boolean old=shift;autoShift();if(old!=shift)buildKeys();renderSuggestions();
     }
-    private void installSpaceGesture(TextView view){
-        view.setOnTouchListener(new View.OnTouchListener(){
-            float lastX,firstX;boolean moving;
-            @Override public boolean onTouch(View v,MotionEvent e){
-                switch(e.getActionMasked()){
-                    case MotionEvent.ACTION_DOWN:firstX=lastX=e.getX();moving=false;view.setPressed(true);feedback(view);return true;
-                    case MotionEvent.ACTION_MOVE:
-                        if(!moving&&Math.abs(e.getX()-firstX)>dp(10))moving=true;
-                        if(moving){float delta=e.getX()-lastX;int steps=(int)(delta/dp(9));if(steps!=0){moveCursor(Math.max(-10,Math.min(10,steps)));lastX+=steps*dp(9);}}
-                        return true;
-                    case MotionEvent.ACTION_UP:view.setPressed(false);if(!moving)space();return true;
-                    case MotionEvent.ACTION_CANCEL:view.setPressed(false);return true;
-                    default:return true;
-                }
-            }
-        });
+    private void trimNormal(){if(normalBefore.length()>256)normalBefore.delete(0,normalBefore.length()-256);}
+    private boolean selectedNormal(){return selectionStart>=0&&selectionEnd>=0&&selectionStart!=selectionEnd;}
+    private void recordNormalReplace(int removed,String inserted){
+        lastTypedAt=SystemClock.uptimeMillis();handler.removeCallbacks(contextTask);
+        if(protectedField)return;
+        int selection=selectedNormal()?Math.abs(selectionEnd-selectionStart):0;
+        if(selection>0){normalBefore.setLength(0);normalKnown=false;normalCaret=Math.min(selectionStart,selectionEnd);}
+        int cut=Math.max(0,normalBefore.length()-removed);
+        normalBefore.delete(cut,normalBefore.length());normalBefore.append(inserted);trimNormal();
+        if(normalCaret<0)normalCaret=selectionEnd;
+        if(normalCaret>=0){
+            normalCaret=Math.max(0,normalCaret-removed)+inserted.length();
+            normalOwnCursors.addLast(normalCaret);while(normalOwnCursors.size()>64)normalOwnCursors.removeFirst();
+            selectionStart=selectionEnd=normalCaret;
+        }
+    }
+    private void normalCommit(String text){
+        InputConnection ic=getCurrentInputConnection();if(ic!=null&&ic.commitText(text,1))recordNormalReplace(0,text);
     }
     private void moveCursor(int steps){
         lastSpace=0;
@@ -402,7 +373,7 @@ public class LingoKeyboardService extends InputMethodService {
         if(caps||!prefs.autoCaps()||protectedField||symbols!=0||emoji)return;
         String before;
         if(panel)before=draft.substring(0,draftCursor);
-        else{InputConnection ic=getCurrentInputConnection();CharSequence s=ic==null?null:ic.getTextBeforeCursor(64,0);before=s==null?"":s.toString();}
+        else{if(!normalKnown&&normalBefore.length()==0){shift=false;return;}before=normalBefore.toString();}
         shift=KeyboardLogic.sentenceStart(before);
     }
     private void type(String value){
@@ -410,7 +381,7 @@ public class LingoKeyboardService extends InputMethodService {
         if(panel&&!protectedField){
             if(draft.length()+value.length()>MAX_LENGTH){notice="En fazla 4.000 karakter.";renderPanel();return;}
             draft.insert(draftCursor,value);draftCursor+=value.length();changed();
-        }else{InputConnection ic=getCurrentInputConnection();if(ic!=null)ic.commitText(value,1);}
+        }else normalCommit(value);
         boolean old=shift;if(!caps&&symbols==0&&!emoji){shift=false;if(value.equals(".")||value.equals("!")||value.equals("?"))autoShift();}
         if(old!=shift)buildKeys();renderSuggestions();
     }
@@ -424,16 +395,24 @@ public class LingoKeyboardService extends InputMethodService {
             }
         }else{
             InputConnection ic=getCurrentInputConnection();if(ic==null)return;
-            CharSequence before=ic.getTextBeforeCursor(2,0);
-            if(doubleTap&&!hasSelection(ic)&&before!=null&&before.length()==2&&before.charAt(1)==' '&&Character.isLetterOrDigit(before.charAt(0))){
-                ic.beginBatchEdit();try{if(ic.deleteSurroundingText(1,0))ic.commitText(". ",1);}finally{ic.endBatchEdit();}
+            String before=normalBefore.toString();
+            if(doubleTap&&!selectedNormal()&&before.length()>=2&&before.endsWith(" ")&&Character.isLetterOrDigit(before.codePointBefore(before.length()-1))){
+                // The rare rewrite is verified against the app, not every regular space.
+                CharSequence check=ic.getTextBeforeCursor(2,0);
+                if(check!=null&&check.length()==2&&check.charAt(1)==' '&&Character.isLetterOrDigit(check.charAt(0))){
+                    ic.beginBatchEdit();try{if(ic.deleteSurroundingText(1,0)&&ic.commitText(". ",1))recordNormalReplace(1,". ");}finally{ic.endBatchEdit();}
+                }else normalCommit(" ");
             }else{
                 if(prefs.autoCorrect()&&!protectedField){
-                    String word=currentWord();String fixed=KeyboardLogic.correction(word,typingLang());
-                    if(!word.isEmpty()&&!fixed.equals(word)&&!hasSelection(ic)){CharSequence check=ic.getTextBeforeCursor(word.length(),0);
-                        if(check!=null&&check.toString().equals(word)){ic.beginBatchEdit();try{if(ic.deleteSurroundingText(word.length(),0))ic.commitText(fixed,1);}finally{ic.endBatchEdit();}}}
+                    String word=currentWord(),fixed=KeyboardLogic.correction(word,typingLang());
+                    if(!word.isEmpty()&&!fixed.equals(word)&&!selectedNormal()){
+                        CharSequence check=ic.getTextBeforeCursor(word.length(),0);
+                        if(check!=null&&check.toString().equals(word)){
+                            ic.beginBatchEdit();try{if(ic.deleteSurroundingText(word.length(),0)&&ic.commitText(fixed,1))recordNormalReplace(word.length(),fixed);}finally{ic.endBatchEdit();}
+                        }
+                    }
                 }
-                ic.commitText(" ",1);
+                normalCommit(" ");
             }
         }
         lastSpace=doubleTap?0:now;boolean old=shift;autoShift();if(old!=shift)buildKeys();renderSuggestions();
@@ -448,7 +427,12 @@ public class LingoKeyboardService extends InputMethodService {
             if(draftCursor>0){int start=KeyboardLogic.previousCodePoint(draft.toString(),draftCursor);draft.delete(start,draftCursor);draftCursor=start;changed();}
         }else{
             InputConnection ic=getCurrentInputConnection();if(ic!=null){
-                if(hasSelection(ic))ic.commitText("",1);else ic.deleteSurroundingTextInCodePoints(1,0);
+                if(selectedNormal()){
+                    if(ic.commitText("",1))recordNormalReplace(0,"");
+                }else{
+                    int remove=normalBefore.length()>0?Character.charCount(normalBefore.codePointBefore(normalBefore.length())):1;
+                    if(ic.deleteSurroundingTextInCodePoints(1,0))recordNormalReplace(remove,"");
+                }
             }
         }
         boolean old=shift;autoShift();if(old!=shift)buildKeys();renderSuggestions();
@@ -456,7 +440,7 @@ public class LingoKeyboardService extends InputMethodService {
     private void enter(){
         lastSpace=0;
         if(panel&&!protectedField){finishOrInsert();return;}
-        if(!sendDefaultEditorAction(true)){InputConnection ic=getCurrentInputConnection();if(ic!=null)ic.commitText("\n",1);}
+        if(!sendDefaultEditorAction(true))normalCommit("\n");else{normalBefore.setLength(0);normalKnown=false;scheduleContextSync();}
         autoShift();buildKeys();renderSuggestions();
     }
     private void paste(){
@@ -541,7 +525,7 @@ public class LingoKeyboardService extends InputMethodService {
     private void requestTranslation(boolean finish){
         if(!shown||protectedField||!panel||liveBlocked||draft.toString().trim().isEmpty())return;
         boolean live=prefs.live();
-        if(live&&!validOwnedSuffix()){abandonLive("İmleç değişti. Eski çeviri korundu.");return;}
+        if(live&&selectionStart>=0&&selectionEnd>=0&&selectionStart!=selectionEnd){abandonLive("Seçim değişti. Eski çeviri korundu.");return;}
         if(active!=null){if(finish)finishAfterResponse=true;return;}
         handler.removeCallbacks(autoTranslate);pendingSince=0;generation++;finishAfterResponse=finish;
         notice="DeepL çeviriyor…";renderPanel();

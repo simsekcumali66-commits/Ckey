@@ -1,8 +1,8 @@
 # LingoKeys — Android DeepL çeviri klavyesi
 
-**v0.2.0 • English QWERTY • Android 8+ • DeepL API**
+**v0.3.0 • English QWERTY • Android 8+ • DeepL API**
 
-Bağımsız Android IME; Gboard veya DeepL'in resmi ürünü değildir. v0.2.0 ile özgün açık/koyu arayüz, standart İngilizce QWERTY (10/9/7 harf), gerçek zamanlı çeviri ve yazma araçları eklendi.
+Bağımsız Android IME; Gboard veya DeepL'in resmi ürünü değildir. v0.3.0 tek yüzeyli çoklu dokunma motoru, boşluksuz hitbox, sabit satır yüksekliği ve menüsüz Türkçe uzun basma ekler. Önceki sürümle gelen özgün açık/koyu arayüz, standart İngilizce QWERTY (10/9/7 harf), gerçek zamanlı çeviri ve yazma araçları eklendi.
 
 ## Kullanım
 
@@ -18,12 +18,12 @@ Canlı çeviri ağ bağlantısı ve DeepL kotası kullanır. Her ara çeviri ayr
 ## Yazma deneyimi
 
 - İngilizce QWERTY harf düzeni, isteğe bağlı sayı satırı ve iki sembol sayfası.
-- Uzun basma ile Türkçe / İspanyolca harfler ve ek işaretler.
+- 350 ms uzun basma: i→ı, c→ç, s→ş, u→ü, o→ö, g→ğ (TR modunda); menü açmadan karakter yazılır. ES modunda İspanyolca aksanlar.
 - Açık/koyu tema, titreşim, tuş sesi, harf önizlemesi.
 - Shift, çift dokunmayla Caps Lock, otomatik büyük harf, çift boşlukla nokta.
 - Basılı tutarak hızlı silme; boşluk tuşu üzerinde sürükleyerek imleç hareketi.
 - Yerel TR/EN/ES ön ek ve aksan önerileri, tercihe bağlı basit yazım düzeltme.
-- Deneysel sözlük tabanlı kaydırma ile kelime yazma; kapsam sınırlıdır.
+- Deneysel sözlük tabanlı kaydırma varsayılan olarak kapalıdır; kapsam sınırlıdır.
 - Emoji paneli, kullanıcı isteğiyle panodan yapıştırma, klavye değiştirme ve ayarlar.
 
 Öneri/gesture motoru küçük yerel bir sözlüğe dayanır; Gboard'un geniş sözlüğü, özel algoritmaları ve tam özellik seti değildir. Dikte, tam emoji/sticker arşivi ve cihazlar arası öğrenme henüz yoktur. Cinsiyet uyumu DeepL yanıtına bağlıdır.
@@ -38,6 +38,6 @@ javac -d /tmp/lingokeys-check app/src/main/java/com/lingokeys/keyboard/KeyboardL
 java -cp /tmp/lingokeys-check com.lingokeys.keyboard.KeyboardLogicCheck
 ```
 
-**Test imzası:** GitHub-hosted geçici debug imzası ilk sürümle farklı olabilir. Android güncellemeyi imza uyuşmazlığıyla reddederse v0.1.0'ı kaldırıp v0.2.0'ı kur; API anahtarı ve ayarlar yeniden girilir. Kişisel üretim imzası sonraki sürümler için ayrıca kurulmalıdır; anahtarlar herkese açık depoya konulmamalıdır.
+**Test imzası:** GitHub-hosted geçici debug imzası ilk sürümle farklı olabilir. Android güncellemeyi imza uyuşmazlığıyla reddederse önceki sürümü kaldırıp v0.3.0'ı kur; API anahtarı ve ayarlar yeniden girilir. Kişisel üretim imzası sonraki sürümler için ayrıca kurulmalıdır; anahtarlar herkese açık depoya konulmamalıdır.
 
 Gerçek telefonda test: normal yazma, basılı tutma, büyük harf, öneri, imleç kaydırma; ardından canlı çeviri panelinde Türkçe metni yazarken seçili mesaj alanının güncellenmesi, metnin iki kez eklenmemesi, uygulama/imleç değişince eski cevabın kullanılmaması, internet yokken metnin korunması ve karşılık beklenirken mesaj göndermeme. API anahtarı olan cihazda “Yorgunum” → “Estoy cansado”, “Çok güzelsin” → “Eres muy guapa” gibi örnekleri doğrula.

@@ -53,15 +53,15 @@ public class SettingsActivity extends Activity {
         live=new Switch(this);live.setText("Yazarken canlı çeviri");live.setChecked(prefs.live());language.addView(live);
         hint(language,"Yaklaşık 0,5 saniyelik duraklamada DeepL çevirisi mesaj alanını günceller. Her istek kotadan düşebilir. Kapalıyken elle Çevir / Ekle yapılır.");
         LinearLayout typing=section(root,"Yazma deneyimi");
-        hint(typing,"English QWERTY · Türkçe ve İspanyolca aksanlar için harfe uzun bas. Boşluk tuşunda kaydırarak imleci taşı.");
+        hint(typing,"English QWERTY · i/c/s/u/o/g tuşlarına uzun basınca Türkçe harf doğrudan yazılır. Boşluk tuşunda kaydırarak imleci taşı.");
         vibration=toggle(typing,"Tuş titreşimi",prefs.vibration());
         sound=toggle(typing,"Tuş sesi",prefs.sound());
-        previews=toggle(typing,"Harf önizlemesi",prefs.previews());
+        previews=toggle(typing,"Hafif harf önizlemesi",prefs.previews());
         suggestions=toggle(typing,"Yerel kelime önerileri",prefs.suggestions());
         autoCaps=toggle(typing,"Otomatik büyük harf",prefs.autoCaps());
         doubleSpace=toggle(typing,"Çift boşlukla nokta",prefs.doubleSpace());
         autoCorrect=toggle(typing,"Türkçe aksan ve yaygın yazım düzeltme",prefs.autoCorrect());
-        glide=toggle(typing,"Kaydırarak kelime yazma (deneysel)",prefs.glide());
+        glide=toggle(typing,"Kaydırarak kelime yazma (deneysel, isteğe bağlı)",prefs.glide());
         numberRow=toggle(typing,"Sayı satırı",prefs.numberRow());
         dark=toggle(typing,"Koyu klavye teması",prefs.dark());
         status=Ui.label(this,"",14,Ui.DARK_GREEN);status.setPadding(0,Ui.dp(this,8),0,Ui.dp(this,4));
