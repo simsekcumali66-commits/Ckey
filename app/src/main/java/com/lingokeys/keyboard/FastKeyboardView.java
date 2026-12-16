@@ -152,14 +152,9 @@ final class FastKeyboardView extends View {
     private Key select(float x,float y,TouchModel model){
         Key raw=rawHit(x,y);if(raw==null||model==null||mode!=0)return raw;
         float unit=Math.max(1,getWidth()/10f),height=Math.max(1,dp(rowDp));
-        // Only a narrow strip at the M/delete border is eligible; center presses
-        // on delete and all other function keys are never stolen.
-        if(DELETE.equals(raw.id)){
-            if(x-raw.cell.left<unit*model.mDeleteBorder()){
-                for(Key k:keys)if(k.id.equals("m")&&y>=k.cell.top&&y<k.cell.bottom)return k;
-            }
-            return raw;
-        }
+        // Function keys always keep their real hitbox. A separate release rule
+        // handles a deliberate short move across the M/delete boundary.
+        if(DELETE.equals(raw.id))return raw;
         if(!raw.letter)return raw;
         float rawDX=(x-raw.visual.centerX())/unit,rawDY=(y-raw.visual.centerY())/height;
         if(Math.abs(rawDX)<.19f&&Math.abs(rawDY)<.19f)return raw;
@@ -272,7 +267,16 @@ final class FastKeyboardView extends View {
         return (float)Math.hypot((x-k.visual.centerX())/Math.max(1,k.cell.width()),(y-k.visual.centerY())/Math.max(1,k.cell.height()));
     }
     private String tapValue(Press p,float x,float y){
-        Key target=hit(x,y);
+        Key target=hit(x,y);Key rawTarget=rawHit(x,y);
+        if(rawTarget!=null&&(DELETE.equals(p.key.id)&&"m".equals(rawTarget.id)||"m".equals(p.key.id)&&DELETE.equals(rawTarget.id))){
+            for(Key k:keys)if(DELETE.equals(k.id)){
+                float unit=Math.max(1,getWidth()/10f);
+                if(y>=k.cell.top&&y<k.cell.bottom&&TouchModel.crossMDelete((p.x-k.cell.left)/unit,(x-k.cell.left)/unit))
+                    return rawTarget.id;
+                break;
+            }
+            return p.key.id;
+        }
         if(!p.key.letter||target==null||!target.letter||target==p.key)return p.key.id;
         float travel=(float)Math.hypot((x-p.x)/Math.max(1,p.key.cell.width()),(y-p.y)/Math.max(1,p.key.cell.height()));
         return KeyboardLogic.retarget(normalizedDistance(p.key,p.x,p.y),normalizedDistance(p.key,x,y),normalizedDistance(target,x,y),travel)?target.id:p.key.id;

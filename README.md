@@ -1,6 +1,6 @@
 # LingoKeys — Android DeepL çeviri klavyesi
 
-**v0.5.0 • English QWERTY • Android 8+ • DeepL API**
+**v0.5.1 • English QWERTY • Android 8+ • DeepL API**
 
 Bağımsız Android IME; Gboard veya DeepL'in resmi ürünü değildir. v0.4.0 özel çeviri promptu, ayarlanabilir aksan süresi ve çevrimdışı komşu tuş önerileri ekler. v0.3.0 tek yüzeyli çoklu dokunma motoru, boşluksuz hitbox, sabit satır yüksekliği ve menüsüz Türkçe uzun basma ekler. Önceki sürümle gelen özgün açık/koyu arayüz, standart İngilizce QWERTY (10/9/7 harf), gerçek zamanlı çeviri ve yazma araçları eklendi.
 
@@ -22,7 +22,7 @@ Canlı çeviri ağ bağlantısı ve DeepL kotası kullanır. Her ara çeviri ayr
 - Açık/koyu tema, titreşim, tuş sesi, harf önizlemesi.
 - Shift, çift dokunmayla Caps Lock, otomatik büyük harf, çift boşlukla nokta.
 - Basılı tutarak hızlı silme; boşluk tuşu üzerinde sürükleyerek imleç hareketi.
-- Yerel TR/EN/ES sıklık sözlükleri (yaklaşık 13 bin kelime), komşu tuş/eksik harf/tap sırası önerileri, tercihe bağlı basit yazım düzeltme.
+- Yerel TR/EN/ES sıklık sözlükleri (yaklaşık 56 bin kelime), komşu tuş/eksik harf/tap sırası önerileri, tercihe bağlı basit yazım düzeltme.
 - Deneysel sözlük tabanlı kaydırma varsayılan olarak kapalıdır; kapsam sınırlıdır.
 - Emoji paneli, kullanıcı isteğiyle panodan yapıştırma, klavye değiştirme ve ayarlar.
 
@@ -38,7 +38,7 @@ javac -d /tmp/lingokeys-check app/src/main/java/com/lingokeys/keyboard/{Keyboard
 java -cp /tmp/lingokeys-check com.lingokeys.keyboard.KeyboardLogicCheck
 ```
 
-**Test imzası:** GitHub-hosted geçici debug imzası ilk sürümle farklı olabilir. Android güncellemeyi imza uyuşmazlığıyla reddederse önceki sürümü kaldırıp v0.5.0'ı kur; API anahtarı ve ayarlar yeniden girilir. Kişisel üretim imzası sonraki sürümler için ayrıca kurulmalıdır; anahtarlar herkese açık depoya konulmamalıdır.
+**Test imzası:** GitHub-hosted geçici debug imzası ilk sürümle farklı olabilir. Android güncellemeyi imza uyuşmazlığıyla reddederse önceki sürümü kaldırıp v0.5.1'ı kur; API anahtarı ve ayarlar yeniden girilir. Kişisel üretim imzası sonraki sürümler için ayrıca kurulmalıdır; anahtarlar herkese açık depoya konulmamalıdır.
 
 Gerçek telefonda test: normal yazma, basılı tutma, büyük harf, öneri, imleç kaydırma; ardından canlı çeviri panelinde Türkçe metni yazarken seçili mesaj alanının güncellenmesi, metnin iki kez eklenmemesi, uygulama/imleç değişince eski cevabın kullanılmaması, internet yokken metnin korunması ve karşılık beklenirken mesaj göndermeme. API anahtarı olan cihazda “Yorgunum” → “Estoy cansado”, “Çok güzelsin” → “Eres muy guapa” gibi örnekleri doğrula.
 
@@ -54,3 +54,9 @@ Hermit Dave / FrequencyWords (OpenSubtitles 2018) verilerinden seçilen ve filtr
 - Çevrimdışı sıklık sözlüğü, yakın tuş/düzenleme mesafesi ve küçük sabit sözcük çifti modeli: boşlukta son 5 tamamlanmış kelime, cümle sonu/çeviriyi bitirme sırasında son cümle (normal girişte yalnızca klavyenin mevcut oturuma ait son 240 karakteri, en fazla 60 kelime) kontrol edilir. Bu tam kapsamlı bir üretken dil modeli değildir; bilinmeyen/kararsız sözcükler korunur.
 - Düzeltme hassasiyeti, geri alma (↶) ve kişisel tercihler. Öğrenme öneri çubuğunu etkilemez; öneri çubuğunda temel küfür filtresi vardır ve bilerek yazılan metin değiştirilmez. Filtre kapsamlı bir içerik sınıflandırıcısı değildir.
 - Öğrenilen harf merkezi istatistikleri ve tuzlu düzeltme çifti özetleri, Android Keystore AES-GCM ile yerelde saklanır. Ham dokunma listesi ve sohbet geçmişi diske yazılmaz; korumalı alanlarda öğrenme ve düzeltme kapalıdır. Ayarlardan profil sıfırlanabilir. Derleme testleri fiziksel cihaz ölçümü değildir; gerçek kalibrasyon sonuçları telefonda doğrulanmalıdır.
+
+## v0.5.1: düzeltme kapsamı ve silme tuşu
+
+Türkçe sözlük yaklaşık 49.239 farklı kelimeye genişletildi (İngilizce ve İspanyolca dahil yaklaşık 56.194). Corpus listesi parçaları ve sık çekimli ek formlar uygulama içinde çevrimdışı yüklenir. Sözlükteki komşu tuş tabanlı mesafe araması çalışma dizilerini yeniden kullanır; düzeltme işlemleri arka planda kalır. Uzun kelimelerde birden çok yakın tuş hatasını düzeltebilen eşiğe geçildi. Önceki tamamlanmış kelimeler, sonraki kelime henüz bitmemişken kısa bir yazma duraklamasında da kontrol edilir; uygulamanın mevcut metnini değiştirmeden önce IME'nin eklediği tam son ek doğrulanır.
+
+Silme tuşunun hiçbir sabit dokunma alanı M'ye aktarılmaz. Yalnızca iki alan arasındaki belirgin, kısa ve karşı tarafa geçen parmak hareketi ilk seçimi değiştirebilir; silme merkezindeki basışlar silme olarak kalır.

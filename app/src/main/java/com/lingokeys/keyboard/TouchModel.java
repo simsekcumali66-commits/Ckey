@@ -18,7 +18,10 @@ final class TouchModel {
     }
     private static int index(String key){return key!=null&&key.length()==1&&key.charAt(0)>='a'&&key.charAt(0)<='z'?key.charAt(0)-'a':-1;}
     private static float clamp(float value,float bound){return Math.max(-bound,Math.min(bound,value));}
-    synchronized float mDeleteBorder(){return Math.max(.16f,Math.min(.34f,.18f+x['m'-'a']*.60f));}
+    /** Crossing a control boundary is allowed only on a clear short slide, never a stationary tap. */
+    static boolean crossMDelete(float start,float end){
+        return start*end<0&&Math.abs(start)<=.18f&&Math.abs(end)>=.28f&&Math.abs(end-start)<=.80f;
+    }
     synchronized float score(String key,float dx,float dy){
         int i=index(key);float bx=i<0?0:x[i],by=i<0?0:y[i];
         return (dx-bx)*(dx-bx)+(dy-by)*(dy-by);

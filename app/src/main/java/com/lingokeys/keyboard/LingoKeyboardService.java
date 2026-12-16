@@ -87,6 +87,9 @@ public class LingoKeyboardService extends InputMethodService {
     private long lastTypedAt=0;
     private final Runnable suggestionTask=this::updateSuggestions;
     private final Runnable contextTask=this::syncNormalContext;
+    private final Runnable idleCorrection=()->{
+        if(shown&&!protectedField&&(correctionFuture==null||correctionFuture.isDone()))scheduleCorrection(false,false);
+    };
     private final Runnable autoTranslate=()->{if(shown&&panel&&!protectedField&&prefs.live()&&!liveBlocked&&draft.length()>0)requestTranslation(false);};
     private int background,keyColor,controlColor,ink,muted,accent,accentInk,surface;
     private void palette(){
@@ -100,11 +103,16 @@ public class LingoKeyboardService extends InputMethodService {
         super.onCreate();prefs=new Prefs(this);profileStore=ProfileStore.get(this);
         suggestionWorker.submit(()->{
             for(String lang:new String[]{"TR","EN","ES"}){
-                try(java.io.InputStream in=getAssets().open("lexicon/"+lang.toLowerCase(Locale.ROOT)+".txt")){
-                    WordLexicon.install(lang,WordLexicon.read(new java.io.InputStreamReader(in,java.nio.charset.StandardCharsets.UTF_8)));
-                }catch(java.io.IOException ignored){}
+                java.util.List<java.io.Reader> readers=new java.util.ArrayList<>();
+                try{
+                    String lower=lang.toLowerCase(Locale.ROOT);
+                    String[] names=getAssets().list("lexicon");java.util.Arrays.sort(names);
+                    for(String name:names)if(name.equals(lower+".txt")||name.startsWith(lower+"_")&&name.endsWith(".txt"))
+                        readers.add(new java.io.InputStreamReader(getAssets().open("lexicon/"+name),java.nio.charset.StandardCharsets.UTF_8));
+                    if(!readers.isEmpty())WordLexicon.install(lang,WordLexicon.readAll(readers));
+                }catch(java.io.IOException ignored){for(java.io.Reader reader:readers)try{reader.close();}catch(java.io.IOException e){}}
             }
-            handler.post(()->{if(shown)renderSuggestions();});
+            handler.post(()->{if(shown){renderSuggestions();scheduleCorrection(false,false);}});
         });
     }
     @Override public boolean onEvaluateFullscreenMode(){return false;}
@@ -162,9 +170,14 @@ public class LingoKeyboardService extends InputMethodService {
             }
         }
         if(!panel&&!protectedField){
-            boolean own=newStart==newEnd&&(normalCaret==newEnd||normalOwnCursors.contains(newEnd));
+            boolean recent=SystemClock.uptimeMillis()-lastTypedAt<300;
+            boolean own=KeyboardLogic.ownsCursorUpdate(normalCaret,newStart,newEnd,recent,normalOwnCursors.contains(newEnd),ownedTail.length()>0);
             if(own){
-                while(!normalOwnCursors.isEmpty()){int p=normalOwnCursors.removeFirst();if(p==newEnd)break;}
+                if(normalCaret<0){normalCaret=newEnd;normalOwnCursors.addLast(newEnd);}
+                // Keep recently expected positions for duplicate/delayed notifications.
+                // A potential stale callback cannot authorize an edit: the exact
+                // current app suffix and selection are checked again on replacement.
+                if(normalCaret!=newEnd&&recent)selectionStart=selectionEnd=normalCaret;
             }else{
                 // External selection/cursor changes invalidate only the local context. Resync
                 // after typing idles; never do a binder text query for every typed character.
@@ -466,6 +479,9 @@ public class LingoKeyboardService extends InputMethodService {
         boolean old=shift;if(!caps&&symbols==0&&!emoji){shift=false;if(value.equals(".")||value.equals("!")||value.equals("?"))autoShift();}
         if(old!=shift)buildKeys();renderSuggestions();
         if(!value.isEmpty()&&!Character.isLetter(value.codePointBefore(value.length())))scheduleCorrection(".!?\n".indexOf(value.charAt(value.length()-1))>=0,false);
+        else if(!protectedField&&prefs.contextual()){
+            handler.removeCallbacks(idleCorrection);handler.postDelayed(idleCorrection,140);
+        }
     }
     private void space(){
         learnConfirmedWord();wordTaps.clear();pendingTap=deletedTap=null;
@@ -548,7 +564,7 @@ public class LingoKeyboardService extends InputMethodService {
         if(undoButton!=null){undoButton.setEnabled(undo!=null&&!protectedField);undoButton.setAlpha(undoButton.isEnabled()?1f:.35f);}
     }
     private void invalidateCorrection(){
-        correctionEpoch++;if(correctionFuture!=null){correctionFuture.cancel(true);correctionFuture=null;}
+        handler.removeCallbacks(idleCorrection);correctionEpoch++;if(correctionFuture!=null){correctionFuture.cancel(true);correctionFuture=null;}
     }
     private void clearCorrectionState(boolean clearOwned){
         invalidateCorrection();originalWords.clear();sessionRejected.clear();undo=null;wordTaps.clear();pendingTap=deletedTap=null;
@@ -622,7 +638,10 @@ public class LingoKeyboardService extends InputMethodService {
                         if(correctionInput().equals(target)){originalWords.putAll(revised.originals);undo=new UndoChange(now,target,lang,panel,revised.changes);}
                         else undo=null;
                         updateUndo();
-                    }else if(normalEnter||finish||manual)return;
+                    }else{
+                        if(!panel){clearCorrectionState(true);normalKnown=false;scheduleContextSync();}
+                        if(normalEnter||finish||manual)return;
+                    }
                 }else{originalWords.clear();originalWords.putAll(revised.originals);}
                 if(finish&&panel)finishOrInsertDirect();else if(manual&&panel)requestTranslation(false);else if(normalEnter&&!panel)performNormalEnter();
             });

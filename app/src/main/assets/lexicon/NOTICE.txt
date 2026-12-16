@@ -4,3 +4,5 @@ Data license: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-S
 https://creativecommons.org/licenses/by-sa/4.0/
 Modified: selected the first 6,000 Turkish and 3,500 English/Spanish rows; filtered non-lowercase/non-letter entries and duplicates. Retained original frequencies.
 The three word-list files are distributed under CC BY-SA 4.0. They contain no user-typed data.
+
+v0.5.1: Turkish corpus expanded to the first 50,000 source rows, with the same lowercase-letter filtering and deduplication; split into tr.txt and numbered tr_*.txt assets. tr_extra.txt is an original manually composed set of common inflected forms, with heuristic ranking weights (not measured corpus frequencies); it is not collected from user conversations.

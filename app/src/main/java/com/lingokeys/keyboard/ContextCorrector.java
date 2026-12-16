@@ -13,7 +13,7 @@ final class ContextCorrector {
     // Small fixed phrase model, deliberately independent of any user's messages.
     private static final Map<String,Set<String>> PAIRS=new HashMap<>();
     static{
-        pairs("TR","iyi günler|iyi geceler|iyi misin|çok güzel|çok iyi|çok teşekkür|teşekkür ederim|merhaba nasılsın|ne zaman|ne kadar|ne yapıyorsun|ben de|ben iyiyim|seni seviyorum|seni özledim|bir şey|bir gün|bir daha|her şey|her zaman|daha sonra|daha önce|bugün hava|yarın sabah|sabah erken|akşam eve|eve geldim|eve döndüm|kahve içtim|kahve içmek|toplantım var|mesaj yazıyorum|mesaj gönderdim|görüşmek üzere|kendine iyi|iyi bak|nasıl gidiyor|nasıl oldu|kolay gelsin|kusura bakma|rica ederim|çok mutluyum|çok yorgunum|çok özledim|güzel bir|birlikte gidelim|şu an|biraz daha|bana söyle|sana söylemek|anlamak istiyorum|yazmak istiyorum|dinlemek istiyorum|dinlenmek istiyorum|gitmek istiyorum|gelmek istiyorum|var mı|olur mu|biliyor musun|istiyor musun|güzel olmuş|çok sağol|sağ ol|hoş geldin");
+        pairs("TR","iyi günler|iyi geceler|iyi misin|çok güzel|çok iyi|çok teşekkür|teşekkür ederim|merhaba nasılsın|ne zaman|ne kadar|ne yapıyorsun|ben de|ben iyiyim|seni seviyorum|seni özledim|bir şey|bir gün|bir daha|her şey|her zaman|daha sonra|daha önce|bugün hava|yarın sabah|sabah erken|akşam eve|eve geldim|eve döndüm|kahve içtim|kahve içmek|toplantım var|mesaj yazıyorum|mesaj gönderdim|görüşmek üzere|kendine iyi|iyi bak|nasıl gidiyor|nasıl oldu|kolay gelsin|kusura bakma|rica ederim|çok mutluyum|çok yorgunum|çok özledim|güzel bir|birlikte gidelim|şu an|biraz daha|bana söyle|sana söylemek|anlamak istiyorum|yazmak istiyorum|dinlemek istiyorum|dinlenmek istiyorum|gitmek istiyorum|gelmek istiyorum|var mı|olur mu|biliyor musun|istiyor musun|güzel olmuş|çok sağol|sağ ol|hoş geldin|test ediyorum|test ettim|tekrar test|tuşa basıyorum|tuşuna basıyorum|tuşuna basmak|kelimeyi yazdıktan|kelimeyi yazmak|kelimeyi yaz|kelimeyi düzelt|kelimeyi düzeltmek|yazdıktan sonra|bitirdikten sonra|düzelttikten sonra|hata yapıyorum|şimdi yazıyorum");
         pairs("EN","good morning|good night|thank you|how are|are you|i am|i love|i miss|love you|miss you|see you|see later|have a|a good|want to|going to|nice to|very good|really good|let me|of course|do you|can you|would you");
         pairs("ES","buenos días|buenas noches|buenas tardes|muchas gracias|cómo estás|te quiero|te amo|te extraño|por favor|de nada|hasta luego|nos vemos|muy bien|muy bonito|qué tal|yo también|quiero verte|estoy bien|un día");
     }
@@ -68,8 +68,9 @@ final class ContextCorrector {
             return explicit;
         }
         if(lex.contains(original)&&original.equals(current))return current;
-        int cap=sensitivity==0?5:sensitivity==1?10:15;
-        if(original.length()>=5&&(paired(left,current,lang)||!right.isEmpty()))cap=Math.max(cap,10);
+        int n=KeyboardLogic.fold(original).length();
+        int cap=sensitivity==0?5:sensitivity==1?(n>=7?17:10):(n>=7?22:15);
+        if(n>=5&&!right.isEmpty())cap=Math.max(cap,sensitivity==0?5:10);
         List<WordLexicon.Spell> list=lex.spelling(original,Math.max(cap,10));
         String winner=current;double best=Double.POSITIVE_INFINITY,runner=Double.POSITIVE_INFINITY;
         for(WordLexicon.Spell s:list){
@@ -82,8 +83,8 @@ final class ContextCorrector {
             if(score<best){runner=best;best=score;winner=s.word;}
             else if(score<runner)runner=score;
         }
-        double limit=sensitivity==0?.67:sensitivity==1?1.08:1.40;
-        double margin=sensitivity==0?.33:sensitivity==1?.21:.10;
+        double limit=sensitivity==0?.78:sensitivity==1?(n>=7?1.75:1.25):(n>=7?2.15:1.60);
+        double margin=sensitivity==0?.33:sensitivity==1?(n>=7?.14:.20):.09;
         if(!winner.equals(current)&&best<=limit&&runner-best>=margin)return winner;
         return current;
     }

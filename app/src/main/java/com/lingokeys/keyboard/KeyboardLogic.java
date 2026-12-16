@@ -70,7 +70,7 @@ final class KeyboardLogic {
         "amigo amiga cariño amor corazón por favor perdón siento hasta luego nos vemos").split(" ");
     private static final Map<String,String> TR_FIX=pairs(
         "cok","çok","guzel","güzel","guzelsin","güzelsin",
-        "nasilsin","nasılsın","gunaydin","günaydın",
+        "nasilsin","nasılsın","gunaydin","günaydın","bugun","bugün","gun","gün","dun","dün","yarin","yarın",
         "tesekkur","teşekkür","tesekkurler","teşekkürler",
         "goruşuruz","görüşürüz","gorusuruz","görüşürüz",
         "ozledim","özledim","yorgunum","yorgunum",
@@ -120,6 +120,10 @@ final class KeyboardLogic {
         if(uppercase&&"i".equals(key)&&!"ES".equals(lang))return "i";
         String alt=holdCharacter(key,lang);
         return uppercase?alt.toUpperCase("TR".equals(lang)?new Locale("tr","TR"):Locale.ENGLISH):alt;
+    }
+    /** Recent IME callbacks may arrive late or repeat; still verify actual text before edits. */
+    static boolean ownsCursorUpdate(int predicted,int start,int end,boolean recent,boolean previouslyExpected,boolean hasOwnedText){
+        return start>=0&&start==end&&(end==predicted||recent&&(previouslyExpected||predicted<0&&hasOwnedText));
     }
     static boolean holdReached(long down,long now,int threshold,boolean moved,boolean overlap){
         return !moved&&!overlap&&now-down>=threshold;

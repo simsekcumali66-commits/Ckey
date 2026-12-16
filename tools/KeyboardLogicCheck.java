@@ -69,9 +69,17 @@ public final class KeyboardLogicCheck {
         check(WordLexicon.distance("promt","prompt")==10,"missing letter");
         check(WordLexicon.distance("por","pro")==6,"transposition");
         for(String lang:new String[]{"TR","EN","ES"}){
-            java.nio.file.Path path=java.nio.file.Path.of("app/src/main/assets/lexicon/"+lang.toLowerCase(java.util.Locale.ROOT)+".txt");
-            WordLexicon lexicon=WordLexicon.read(java.nio.file.Files.newBufferedReader(path));
-            check(lexicon.size()>3000,"loaded "+lang+" dictionary");
+            java.nio.file.Path directory=java.nio.file.Path.of("app/src/main/assets/lexicon");
+            String lower=lang.toLowerCase(java.util.Locale.ROOT);
+            java.util.List<java.io.Reader> readers=new java.util.ArrayList<>();
+            try(var files=java.nio.file.Files.list(directory)){
+                for(java.nio.file.Path path:files.sorted().toList()){
+                    String name=path.getFileName().toString();
+                    if(name.equals(lower+".txt")||name.startsWith(lower+"_")&&name.endsWith(".txt"))readers.add(java.nio.file.Files.newBufferedReader(path));
+                }
+            }
+            WordLexicon lexicon=WordLexicon.readAll(readers);
+            check(lexicon.size()>("TR".equals(lang)?48000:3000),"loaded "+lang+" dictionary");
             WordLexicon.install(lang,lexicon);
         }
         System.out.println("TR near miss: "+KeyboardLogic.suggestions("merhabs","TR"));
@@ -91,9 +99,15 @@ public final class KeyboardLogicCheck {
         check(touch.score("a",.55f,.15f)<initial,"known-target calibration improves score");
         check(!touch.learn("a",2f,0),"outlier touch rejected");
         check(!touch.learn("a",Float.NaN,0),"non-finite touch rejected");
-        check(touch.mDeleteBorder()>=.16f&&touch.mDeleteBorder()<=.34f,"delete center protected");
-        float beforeBorder=touch.mDeleteBorder();for(int i=0;i<15;i++)touch.learn("m",.7f,0);
-        check(touch.mDeleteBorder()>beforeBorder&&touch.mDeleteBorder()<=.34f,"learn M near delete with cap");
+        check(!TouchModel.crossMDelete(.08f,.08f),"stationary delete edge tap stays delete");
+        check(!TouchModel.crossMDelete(.08f,-.10f),"ambiguous crossing stays initial key");
+        check(TouchModel.crossMDelete(.08f,-.36f),"clear left slide resolves to M");
+        check(TouchModel.crossMDelete(-.08f,.36f),"clear right slide resolves to delete");
+        check(!TouchModel.crossMDelete(.50f,-.36f),"delete center is never stolen");
+        check(KeyboardLogic.ownsCursorUpdate(15,12,12,true,true,true),"duplicate IME callback doesn't discard recent correction context");
+        check(!KeyboardLogic.ownsCursorUpdate(15,12,12,false,true,true),"later external cursor move is not accepted");
+        check(!KeyboardLogic.ownsCursorUpdate(15,12,14,true,true,true),"selected range not owned");
+        check(KeyboardLogic.ownsCursorUpdate(-1,12,12,true,false,true),"unknown editor caret initialized from first own event");
         LearningProfile personal=new LearningProfile();
         personal.setTouch(false,touch);
         check(personal.touch(false).samples()>0&&personal.touch(true).samples()==0,"orientations separate");
@@ -119,6 +133,12 @@ public final class KeyboardLogicCheck {
         check(ContextCorrector.revise("yarrak ","TR",1,true,java.util.Map.of(),noFeedback).text.equals("yarrak "),"deliberate profanity preserved");
         check(KeyboardLogic.suggestions("ya","TR").stream().noneMatch(ContextCorrector::blocked),"suggestions exclude blocked candidate words");
         check(KeyboardLogic.suggestions("ya","TR").equals(KeyboardLogic.suggestions("ya","TR")),"public suggestions independent of learning data");
+        check(WordLexicon.get("TR").contains("kelimeyi")&&WordLexicon.get("TR").contains("basıyorum")&&WordLexicon.get("TR").contains("yazdıktan"),"inflected Turkish forms present");
+        check(ContextCorrector.revise("test edigorhm ama ","TR",1,false,java.util.Map.of(),noFeedback).text.equals("test ediyorum ama "),"two nearby-key errors corrected inside sentence");
+        check(ContextCorrector.revise("kelimegi yszdiktsn sonra ","TR",1,false,java.util.Map.of(),noFeedback).text.equals("kelimeyi yazdıktan sonra "),"long inflected forms corrected");
+        check(ContextCorrector.revise("tuşuna basitorhm ","TR",1,false,java.util.Map.of(),noFeedback).text.equals("tuşuna basıyorum "),"multiple errors in conjugated verb corrected");
+        check(ContextCorrector.revise("test edigorhm şimdi başka kelime","TR",1,false,java.util.Map.of(),noFeedback).text.equals("test ediyorum şimdi başka kelime"),"earlier error corrected before unfinished fifth word");
+        check(ContextCorrector.revise("test edigorhm ama ","TR",1,false,java.util.Map.of(),(a,b,l)->-9).text.equals("test edigorhm ama "),"undo rejection still respected with stronger correction");
         System.out.println("PASS: "+checks+" keyboard logic checks");
     }
 }

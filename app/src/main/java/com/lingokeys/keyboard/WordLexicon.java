@@ -17,16 +17,19 @@ final class WordLexicon {
     static void install(String lang,WordLexicon value){ACTIVE.put(lang,value);}
     static WordLexicon get(String lang){return ACTIVE.get(lang);}
     static final class Entry {
-        final String word,fold;final double penalty;
-        Entry(String word,long count){this.word=word;this.fold=KeyboardLogic.fold(word);this.penalty=Math.max(0,Math.log10(6000000.0/Math.max(1,count)))*.12;}
+        final String word,fold;final double penalty;final long count;final int mask;
+        Entry(String word,long count){this.word=word;this.fold=KeyboardLogic.fold(word);this.count=count;this.mask=mask(fold);this.penalty=Math.max(0,Math.log10(6000000.0/Math.max(1,count)))*.12;}
     }
     private final List<Entry> entries;
     private final Map<String,List<Entry>> prefixes;
     private final Map<String,Entry> exact;
+    private final List<List<Entry>> byLength;
     private WordLexicon(List<Entry> words){
-        entries=Collections.unmodifiableList(words);prefixes=new HashMap<>();exact=new HashMap<>();
+        words.sort((a,b)->Long.compare(b.count,a.count));
+        entries=Collections.unmodifiableList(words);prefixes=new HashMap<>();exact=new HashMap<>();byLength=new ArrayList<>();
+        for(int i=0;i<27;i++)byLength.add(new ArrayList<>());
         for(Entry e:words){
-            exact.putIfAbsent(e.word,e);
+            exact.putIfAbsent(e.word,e);if(e.fold.length()<byLength.size())byLength.get(e.fold.length()).add(e);
             for(int n=1;n<=Math.min(5,e.fold.length());n++){
                 String prefix=e.fold.substring(0,n);
                 List<Entry> list=prefixes.computeIfAbsent(prefix,k->new ArrayList<>());
@@ -34,18 +37,26 @@ final class WordLexicon {
             }
         }
     }
-    static WordLexicon read(Reader source)throws IOException{
-        List<Entry> words=new ArrayList<>();
-        try(BufferedReader in=new BufferedReader(source)){
-            String line;
-            while((line=in.readLine())!=null){
-                int space=line.lastIndexOf(' ');if(space<=0)continue;
-                try{words.add(new Entry(line.substring(0,space),Long.parseLong(line.substring(space+1))));}
-                catch(NumberFormatException ignored){}
+    static WordLexicon read(Reader source)throws IOException{return readAll(Collections.singletonList(source));}
+    static WordLexicon readAll(List<? extends Reader> sources)throws IOException{
+        Map<String,Long> unique=new LinkedHashMap<>();
+        try{
+            for(Reader source:sources){
+                try(BufferedReader in=new BufferedReader(source)){
+                    String line;
+                    while((line=in.readLine())!=null){
+                        int space=line.lastIndexOf(' ');if(space<=0)continue;
+                        try{unique.merge(line.substring(0,space),Long.parseLong(line.substring(space+1)),Math::max);}
+                        catch(NumberFormatException ignored){}
+                    }
+                }
             }
-        }
+        }finally{for(Reader source:sources)try{source.close();}catch(IOException ignored){}}
+        List<Entry> words=new ArrayList<>(unique.size());
+        for(Map.Entry<String,Long> e:unique.entrySet())words.add(new Entry(e.getKey(),e.getValue()));
         return new WordLexicon(words);
     }
+    private static int mask(String s){int m=0;for(int i=0;i<s.length();i++){char c=s.charAt(i);if(c>='a'&&c<='z')m|=1<<(c-'a');}return m;}
     int size(){return entries.size();}
     private static double[] position(char c){
         String[] rows={"qwertyuiop","asdfghjkl","zxcvbnm"};
@@ -59,20 +70,25 @@ final class WordLexicon {
     }}
     static boolean neighbor(char a,char b){return a>='a'&&a<='z'&&b>='a'&&b<='z'&&NEAR[a-'a'][b-'a'];}
     // Weighted Damerau distance: adjacent substitutions and reversed taps are cheaper.
-    static int distance(String a,String b){
-        int n=b.length();int[] prev2=new int[n+1],prev=new int[n+1],cur=new int[n+1];
-        for(int j=0;j<=n;j++)prev[j]=j*10;
-        for(int i=1;i<=a.length();i++){
-            cur[0]=i*10;
-            for(int j=1;j<=n;j++){
-                char x=a.charAt(i-1),y=b.charAt(j-1);
-                int cost=x==y?0:neighbor(x,y)?5:13;
-                cur[j]=Math.min(prev[j]+10,Math.min(cur[j-1]+10,prev[j-1]+cost));
-                if(i>1&&j>1&&x==b.charAt(j-2)&&a.charAt(i-2)==y)cur[j]=Math.min(cur[j],prev2[j-2]+6);
+    static int distance(String a,String b){return new DistanceWorkspace(Math.max(a.length(),b.length())+1).distance(a,b);}
+    // Reuse rows for all candidate comparisons; avoids tens of thousands of short-lived arrays.
+    private static final class DistanceWorkspace {
+        int[] prev2,prev,cur;
+        DistanceWorkspace(int size){prev2=new int[size];prev=new int[size];cur=new int[size];}
+        int distance(String a,String b){
+            int n=b.length();for(int j=0;j<=n;j++)prev[j]=j*10;
+            for(int i=1;i<=a.length();i++){
+                cur[0]=i*10;char x=a.charAt(i-1);
+                for(int j=1;j<=n;j++){
+                    char y=b.charAt(j-1);int cost=x==y?0:neighbor(x,y)?5:13;
+                    int v=Math.min(prev[j]+10,Math.min(cur[j-1]+10,prev[j-1]+cost));
+                    if(i>1&&j>1&&x==b.charAt(j-2)&&a.charAt(i-2)==y)v=Math.min(v,prev2[j-2]+6);
+                    cur[j]=v;
+                }
+                int[] swap=prev2;prev2=prev;prev=cur;cur=swap;
             }
-            int[] swap=prev2;prev2=prev;prev=cur;cur=swap;
+            return prev[n];
         }
-        return prev[n];
     }
     private void add(Map<String,Double> ranked,Entry e,double score,String typed){
         if(e.word.equals(typed.toLowerCase(Locale.ROOT)))return;
@@ -87,14 +103,16 @@ final class WordLexicon {
     List<Spell> spelling(String typed,int maxCost){
         String q=KeyboardLogic.fold(typed);if(q.length()<3||q.length()>26)return Collections.emptyList();
         List<Spell> out=new ArrayList<>();
-        for(Entry e:entries){
+        int bits=mask(q),spread=maxCost/10,maxDiff=2*(maxCost/5),min=Math.max(1,q.length()-spread),max=Math.min(26,q.length()+spread);
+        String lower=typed.toLowerCase(Locale.ROOT);DistanceWorkspace work=new DistanceWorkspace(27);
+        for(int len=min;len<=max;len++)for(Entry e:byLength.get(len)){
             if(Thread.currentThread().isInterrupted())return Collections.emptyList();
-            if(Math.abs(e.fold.length()-q.length())>maxCost/10||e.word.equals(typed.toLowerCase(Locale.ROOT)))continue;
-            int d=distance(q,e.fold);
+            if(e.word.equals(lower)||Integer.bitCount(bits^e.mask)>maxDiff)continue;
+            int d=work.distance(q,e.fold);
             if(d<=maxCost)out.add(new Spell(KeyboardLogic.matchCase(typed,e.word),d,e.penalty));
         }
         out.sort((a,b)->Double.compare(a.distance/10.0+a.frequencyPenalty,b.distance/10.0+b.frequencyPenalty));
-        return out.size()>18?new ArrayList<>(out.subList(0,18)):out;
+        return out.size()>24?new ArrayList<>(out.subList(0,24)):out;
     }
     List<String> candidates(String typed){
         String q=KeyboardLogic.fold(typed);String lower=typed.toLowerCase(Locale.ROOT);
@@ -107,11 +125,9 @@ final class WordLexicon {
             add(ranked,e,score,typed);
         }
         if(!valid&&q.length()>=3){
-            for(Entry e:entries){
+            for(Spell e:spelling(typed,q.length()>=6?20:13)){
                 if(Thread.currentThread().isInterrupted())return Collections.emptyList();
-                if(Math.abs(e.fold.length()-q.length())>2||e.fold.startsWith(q))continue;
-                int d=distance(q,e.fold),limit=q.length()>=6?20:13;
-                if(d<=limit)add(ranked,e,d/10.0+.12,typed);
+                ranked.merge(e.word,e.distance/10.0+.12+e.frequencyPenalty,Math::min);
             }
         }
         List<Map.Entry<String,Double>> sorted=new ArrayList<>(ranked.entrySet());
